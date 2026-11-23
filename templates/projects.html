@@ -9,13 +9,19 @@
   </form>
 </nav>
 {% endif %}
-<nav class="tags">
-  <a href="/projects">alle</a>
+<details class="group my-4"{% if !active.is_empty() %} open{% endif %}>
+  <summary class="w-full cursor-pointer list-inside list-item rounded-lg border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-900 shadow-sm hover:border-indigo-300 sm:w-fit sm:rounded-md sm:border-0 sm:bg-transparent sm:px-3 sm:py-1.5 sm:font-medium sm:text-indigo-700 sm:shadow-none sm:hover:bg-indigo-50">
+    Filtrer{% if !active.is_empty() %} ({{ active.len() }}){% endif %}
+  </summary>
+<nav class="tags" aria-label="Tags">
+  <a href="/projects"{% if active.is_empty() %} aria-current="true"{% endif %}>alle</a>
   {% for tag in tags %}
-    <a href="/projects?tag={{ tag.tag|urlencode_strict }}">{{ tag.tag }}</a>
+    <a href="{{ self.tag_url(tag.tag.as_str()) }}"{% if self.is_active(tag.tag.as_str()) %} aria-current="true"{% endif %}>{{ tag.tag }}</a>
   {% endfor %}
 </nav>
-<div class="space-y-4">
+</details>
+{% if projects.is_empty() %}<p class="text-slate-500">Ingen prosjekt</p>{% endif %}
+<div class="grid gap-4 sm:grid-cols-2">
 {% for project in projects %}
   {% if admin.is_some() %}
     {% include "partials/admin-project.html" %}

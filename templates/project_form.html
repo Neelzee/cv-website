@@ -4,19 +4,19 @@
 
 {% block content %}
 <div
-  class="sticky top-[61px] z-[5] -mx-6 flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white/90 px-6 py-2 backdrop-blur"
+  class="z-[5] -mx-4 mb-4 flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white/90 px-4 py-2 sm:-mx-6 sm:px-6 lg:sticky lg:top-[61px] backdrop-blur"
   >
   <button id="open-button-upload-modal">Last opp bildar</button>
   <button id="open-button-image-modal">Sjå bildar</button>
   <div
-    class="ml-auto flex items-center gap-2"
+    class="flex w-full items-center gap-2 sm:ml-auto sm:w-auto"
   >
     <input
       type="text"
       id="new_tag"
       name="new_tag"
       placeholder="New tag"
-      class="mt-0 w-40"
+      class="mt-0 min-w-0 flex-1 sm:w-40 sm:flex-none"
     >
     <button type="button" hx-post="/api/tags" hx-include="#new_tag" hx-target="#tag-list" hx-swap="beforeend"
             data-clear="#new_tag">
@@ -26,7 +26,7 @@
 </div>
 
 <div
-  class="lg:grid lg:grid-cols[minmax(0,1fr)_18rem] lg:grap-8"
+  class="lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-8"
   >
   <form
     method="post" 
@@ -78,7 +78,7 @@
     <label>
       Pinned: <input type="checkbox" name="pinned" id="pinned"{% if project.pinned %} checked{% endif %}>
     </label>
-    <button type="submit">Lagre</button>
+    <button type="submit" class="w-full sm:w-auto">Lagre</button>
     <button
       type="submit"
       id="full-preview-submit"
@@ -90,7 +90,7 @@
     </button>
   </form>
   <aside
-    class="lg:sticky lg:top-[125px] lg:self-start"
+    class="mt-6 lg:mt-0 lg:sticky lg:top-[125px] lg:self-start"
   >
     <button
       type="button"
@@ -118,12 +118,15 @@
 >
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2">
     <span class="text-sm font-medium text-slate-600">Førehandsvising</span>
-    <button type="button" data-close class="shadow-none">Lukk ×</button>
+    <div class="flex gap-2">
+      <button type="button" data-toggle-mobile class="shadow-none">Mobil</button>
+      <button type="button" data-close class="shadow-none">Lukk ×</button>
+    </div>
   </div>
   <iframe
     name="preview-frame"
     sandbox="allow-scripts"
-    class="w-full flex-1"
+    class="w-full flex-1 self-center"
   >
   </iframe>
 </dialog>

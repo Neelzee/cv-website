@@ -531,18 +531,19 @@ pub struct TagFilter {
 
 const PROJECTS_PER_PAGE: i64 = 10;
 
-/// Drafts only for the admin, and only projects with `tag` when given
+/// Drafts only for the admin, pinned only for the admin (the public sees those on `/`),
+/// and only projects having every one of `tags`
 fn filtered_projects(
     admin: bool,
-    tag: Option<String>,
+    tags: Vec<String>,
 ) -> projects::BoxedQuery<'static, diesel::pg::Pg> {
     let mut query = p_dsl::projects.into_boxed();
 
     if !admin {
-        query = query.filter(p_dsl::published.eq(true));
+        query = query.filter(p_dsl::published.eq(true).and(p_dsl::pinned.eq(false)));
     }
 
-    if let Some(tag) = tag {
+    for tag in tags {
         query = query.filter(
             p_dsl::id.eq_any(
                 project_tag_links::table
@@ -574,14 +575,23 @@ async fn projects_admin(
             .ok()
     });
 
-    let total = filtered_projects(admin.is_some(), filter.tag.clone())
+    let active: Vec<String> = filter
+        .tag
+        .iter()
+        .flat_map(|t| t.split(','))
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(String::from)
+        .collect();
+
+    let total = filtered_projects(admin.is_some(), active.clone())
         .count()
         .get_result::<i64>(&mut *conn)
         .map_err(db_err)?;
     let total_pages = ((total + PROJECTS_PER_PAGE - 1) / PROJECTS_PER_PAGE).max(1);
     let page = filter.page.unwrap_or(1).clamp(1, total_pages);
 
-    let projects = filtered_projects(admin.is_some(), filter.tag.clone())
+    let projects = filtered_projects(admin.is_some(), active.clone())
         .order((p_dsl::pinned.desc(), p_dsl::created.desc()))
         .limit(PROJECTS_PER_PAGE)
         .offset((page - 1) * PROJECTS_PER_PAGE)
@@ -596,7 +606,7 @@ async fn projects_admin(
         admin,
         tags,
         site: app.site(),
-        tag: filter.tag,
+        active,
         page,
         total_pages,
     })

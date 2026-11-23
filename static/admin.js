@@ -96,7 +96,10 @@ document.getElementById("open-full-preview")?.addEventListener("click", () => {
   previewModal.showModal();
 });
 previewModal?.addEventListener("click", (e) => {
-  if (e.target === previewModal || e.target.closest("[data-close]")) previewModal.close();
+  const toggle = e.target.closest("[data-toggle-mobile]");
+  if (toggle) {
+    toggle.textContent = previewModal.classList.toggle("mobile") ? "Skjerm" : "Mobil";
+  } else if (e.target === previewModal || e.target.closest("[data-close]")) previewModal.close();
 });
 
 document.getElementById("image-search")?.addEventListener("input", (e) => {

@@ -46,17 +46,36 @@ pub struct ProjectsTemplate {
     pub projects: Vec<Project>,
     pub tags: Vec<Tag>,
     pub site: Site,
-    pub tag: Option<String>,
+    pub active: Vec<String>,
     pub page: i64,
     pub total_pages: i64,
 }
 
 impl ProjectsTemplate {
-    pub fn page_url(&self, page: i64) -> String {
-        match &self.tag {
-            Some(tag) => format!("/projects?page={page}&tag={}", urlencoding::encode(tag)),
-            None => format!("/projects?page={page}"),
+    fn url(page: i64, active: &[String]) -> String {
+        let mut url = format!("/projects?page={page}");
+        if !active.is_empty() {
+            url += &format!("&tag={}", urlencoding::encode(&active.join(",")));
         }
+        url
+    }
+
+    pub fn page_url(&self, page: i64) -> String {
+        Self::url(page, &self.active)
+    }
+
+    pub fn is_active(&self, tag: &str) -> bool {
+        self.active.iter().any(|t| t == tag)
+    }
+
+    /// Link that adds `tag` to the filter, or removes it when already selected
+    pub fn tag_url(&self, tag: &str) -> String {
+        let mut next = self.active.clone();
+        match next.iter().position(|t| t == tag) {
+            Some(i) => { next.remove(i); }
+            None => next.push(tag.to_string()),
+        }
+        Self::url(1, &next)
     }
 }
 
