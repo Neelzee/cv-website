@@ -815,14 +815,11 @@ pub struct PreviewForm {
     post: String,
 }
 
-/// htmx: renders markdown for the live preview next to the editor
 #[post("/preview")]
 async fn preview(_auth: ProjectWriter, web::Form(form): Form<PreviewForm>) -> HttpResponse {
     html(render_markdown(&form.post))
 }
 
-/// Renders the whole project page from the unsaved form, to be shown in the editor's preview
-/// iframe. Nothing is written to the database.
 #[post("/preview/full")]
 async fn preview_full(
     _auth: ProjectWriter,
@@ -1142,6 +1139,18 @@ fn not_found<B>(res: ServiceResponse<B>) -> actix_web::Result<ErrorHandlerRespon
     Ok(ErrorHandlerResponse::Response(ServiceResponse::new(req, res)))
 }
 
+const DEFAULTS: [(HeaderName, &str); 6] = [
+    (CONTENT_SECURITY_POLICY, CSP),
+    (STRICT_TRANSPORT_SECURITY, "max-age=31536000"),
+    (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    (X_FRAME_OPTIONS, "DENY"),
+    (REFERRER_POLICY, "strict-origin-when-cross-origin"),
+    (
+        HeaderName::from_static("permissions-policy"),
+        "camera=(), microphone=(), geolocation=()",
+    ),
+];
+
 /// Security headers on every response (unless the handler already set one), and caching of
 /// static files and images
 async fn harden(
@@ -1160,25 +1169,17 @@ async fn harden(
         None
     };
 
-    let mut defaults = vec![
-        (CONTENT_SECURITY_POLICY, CSP),
-        (STRICT_TRANSPORT_SECURITY, "max-age=31536000"),
-        (X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        (X_FRAME_OPTIONS, "DENY"),
-        (REFERRER_POLICY, "strict-origin-when-cross-origin"),
-        (
-            HeaderName::from_static("permissions-policy"),
-            "camera=(), microphone=(), geolocation=()",
-        ),
-    ];
-
-    if let Some(cache) = cache.filter(|_| res.status().is_success()) {
-        defaults.push((CACHE_CONTROL, cache));
-    }
+    let is_success = res.status().is_success();
 
     let headers = res.headers_mut();
 
-    for (name, value) in defaults {
+    if let Some(cache) = cache.filter(|_| is_success) {
+        if !headers.contains_key(CACHE_CONTROL) {
+            headers.insert(CACHE_CONTROL, HeaderValue::from_static(cache));
+        }
+    }
+
+    for (name, value) in DEFAULTS {
         if !headers.contains_key(&name) {
             headers.insert(name, HeaderValue::from_static(value));
         }
