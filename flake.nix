@@ -45,6 +45,7 @@
             curl
             playwright-driver.browsers
             diesel-cli
+            postgresql
           ]);
 
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";

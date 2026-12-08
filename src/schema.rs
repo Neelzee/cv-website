@@ -7,6 +7,13 @@ pub mod sql_types {
 }
 
 diesel::table! {
+    admin_settings (id) {
+        id -> Bool,
+        about_post_id -> Nullable<Int4>,
+    }
+}
+
+diesel::table! {
     admins (id) {
         id -> Int4,
         username -> Text,
@@ -18,7 +25,7 @@ diesel::table! {
     image_links (id) {
         id -> Int4,
         image_id -> Int4,
-        project_id -> Int4,
+        post_id -> Int4,
     }
 }
 
@@ -47,6 +54,45 @@ diesel::table! {
 }
 
 diesel::table! {
+    post_pages (id) {
+        id -> Int4,
+        post_id -> Int4,
+        position -> Int4,
+        title -> Nullable<Text>,
+        slug -> Nullable<Text>,
+        body -> Text,
+        edited -> Nullable<Timestamptz>,
+    }
+}
+
+diesel::table! {
+    post_tag_links (id) {
+        id -> Int4,
+        tag_id -> Int4,
+        post_id -> Int4,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use super::sql_types::Lang;
+
+    posts (id) {
+        id -> Int4,
+        slug -> Text,
+        title -> Text,
+        short_description -> Text,
+        js -> Nullable<Text>,
+        css -> Nullable<Text>,
+        published -> Bool,
+        created -> Timestamptz,
+        admin_id -> Int4,
+        language -> Lang,
+        project_id -> Nullable<Int4>,
+    }
+}
+
+diesel::table! {
     project_tag_links (id) {
         id -> Int4,
         tag_id -> Int4,
@@ -55,30 +101,16 @@ diesel::table! {
 }
 
 diesel::table! {
-    project_tags (id) {
-        id -> Int4,
-        tag -> Text,
-    }
-}
-
-diesel::table! {
-    use diesel::sql_types::*;
-    use super::sql_types::Lang;
-
     projects (id) {
         id -> Int4,
         slug -> Text,
         title -> Text,
         short_description -> Text,
+        body -> Text,
         js -> Nullable<Text>,
         css -> Nullable<Text>,
-        post -> Text,
         published -> Bool,
-        pinned -> Bool,
         created -> Timestamptz,
-        edited -> Nullable<Timestamptz>,
-        admin_id -> Int4,
-        language -> Lang,
     }
 }
 
@@ -90,22 +122,38 @@ diesel::table! {
     }
 }
 
+diesel::table! {
+    tags (id) {
+        id -> Int4,
+        tag -> Text,
+    }
+}
+
+diesel::joinable!(admin_settings -> posts (about_post_id));
 diesel::joinable!(image_links -> images (image_id));
-diesel::joinable!(image_links -> projects (project_id));
+diesel::joinable!(image_links -> posts (post_id));
 diesel::joinable!(image_tag_links -> image_tags (tag_id));
 diesel::joinable!(image_tag_links -> images (image_id));
-diesel::joinable!(project_tag_links -> project_tags (tag_id));
+diesel::joinable!(post_pages -> posts (post_id));
+diesel::joinable!(post_tag_links -> posts (post_id));
+diesel::joinable!(post_tag_links -> tags (tag_id));
+diesel::joinable!(posts -> admins (admin_id));
+diesel::joinable!(posts -> projects (project_id));
 diesel::joinable!(project_tag_links -> projects (project_id));
-diesel::joinable!(projects -> admins (admin_id));
+diesel::joinable!(project_tag_links -> tags (tag_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
+    admin_settings,
     admins,
     image_links,
     image_tag_links,
     image_tags,
     images,
+    post_pages,
+    post_tag_links,
+    posts,
     project_tag_links,
-    project_tags,
     projects,
     site_links,
+    tags,
 );

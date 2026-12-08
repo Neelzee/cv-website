@@ -1,0 +1,6 @@
+<article id="post-{{ post.id }}" class="mini-project">
+  <a href="/post/{{ post.slug }}"><h4>{{ post.title }}{% if !post.published %} <strong>(draft)</strong>{% endif %}</h4></a>
+  <section class="short_description line-clamp-3">
+    {{ post.short_description }}
+  </section>
+</article>

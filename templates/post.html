@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block title %}{{ post.title }}{% endblock %}
+{% block lang %}{{ language.value() }}{% endblock %}
+
+{% block meta %}
+<meta name="description" content="{{ description }}">
+<meta property="og:title" content="{{ post.title }}">
+<meta property="og:description" content="{{ description }}">
+<meta property="og:type" content="article">
+{% endblock %}
+
+{% block head %}
+{% if let Some(css) = post.css %}
+<style>{{ css|safe }}</style>
+{% endif %}
+{% if let Some(js) = post.js %}
+<script defer>{{ js|safe }}</script>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<nav class="actions">
+  <a href="/posts">&larr; Innlegg</a>
+  {% if let Some(project) = project %}
+    <a href="/project/{{ project.slug }}">{{ project.title }}</a>
+  {% endif %}
+  {% if is_admin %}
+    <a href="/post/{{ post.slug }}/edit">Rediger</a>
+    {% if !post.published %}<strong>(draft)</strong>{% endif %}
+  {% endif %}
+</nav>
+<p class="text-sm text-slate-500">{{ date }}</p>
+{% if pages.len() > 1 %}
+  <nav class="tags" aria-label="Sider">
+    {% for p in pages %}
+      <a href="{{ self.page_url(p) }}"{% if loop.index0 == current %} aria-current="true"{% endif %}>{{ p.title_text() }}</a>
+    {% endfor %}
+  </nav>
+{% endif %}
+<article id="post-{{ post.id }}" class="project prose prose-sm sm:prose-base prose-slate max-w-none break-words prose-a:text-indigo-700">
+  {{ self.page().render()|safe }}
+</article>
+{% if pages.len() > 1 %}
+  <nav class="actions mt-8 justify-between" aria-label="Sider">
+    {% if let Some(prev) = self.prev() %}
+      <a href="{{ self.page_url(prev) }}" rel="prev">&larr; {{ prev.title_text() }}</a>
+    {% else %}<span></span>{% endif %}
+    {% if let Some(next) = self.next() %}
+      <a href="{{ self.page_url(next) }}" rel="next">{{ next.title_text() }} &rarr;</a>
+    {% endif %}
+  </nav>
+{% endif %}
+{% if !tags.is_empty() %}
+<ul class="tags">
+  {% for tag in tags %}
+    <li><a href="/posts?tag={{ tag.tag|urlencode_strict }}">{{ tag.tag }}</a></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

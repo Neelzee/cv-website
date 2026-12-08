@@ -1,13 +1,12 @@
 {% extends "base.html" %}
 
 {% block title %}{{ project.title }}{% endblock %}
-{% block lang %}{{ language.value() }}{% endblock %}
 
 {% block meta %}
 <meta name="description" content="{{ description }}">
 <meta property="og:title" content="{{ project.title }}">
 <meta property="og:description" content="{{ description }}">
-<meta property="og:type" content="article">
+<meta property="og:type" content="website">
 {% endblock %}
 
 {% block head %}
@@ -24,10 +23,13 @@
   <a href="/projects">&larr; Prosjekt</a>
   {% if is_admin %}
     <a href="/project/{{ project.slug }}/edit">Rediger</a>
+    <a href="/post/new?project={{ project.slug }}">Nytt innlegg</a>
     {% if !project.published %}<strong>(draft)</strong>{% endif %}
   {% endif %}
 </nav>
-{% include "partials/project.html" %}
+<article id="project-{{ project.id }}" class="project prose prose-sm sm:prose-base prose-slate max-w-none break-words prose-a:text-indigo-700">
+  {{ project.render()|safe }}
+</article>
 {% if !tags.is_empty() %}
 <ul class="tags">
   {% for tag in tags %}
@@ -35,4 +37,11 @@
   {% endfor %}
 </ul>
 {% endif %}
+<h3 class="mt-8 text-sm font-semibold tracking-wide text-slate-500 uppercase">Innlegg</h3>
+{% if posts.is_empty() %}<p class="text-slate-500">Ingen innlegg enno</p>{% endif %}
+<div class="grid gap-4 sm:grid-cols-2">
+{% for post in posts %}
+  {% include "partials/preview-post.html" %}
+{% endfor %}
+</div>
 {% endblock %}

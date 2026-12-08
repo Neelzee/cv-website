@@ -91,7 +91,7 @@ if (titleInput && slugInput) {
 const previewModal = document.getElementById("full-preview-modal");
 
 document.getElementById("open-full-preview")?.addEventListener("click", () => {
-  document.getElementById("project-form").requestSubmit(
+  document.querySelector("form.editor").requestSubmit(
     document.getElementById("full-preview-submit"));
   previewModal.showModal();
 });
@@ -108,4 +108,37 @@ document.getElementById("image-search")?.addEventListener("input", (e) => {
     const slug = fig.querySelector("legend")?.textContent.toLowerCase() ?? "";
     fig.style.display = slug.includes(q) ? "" : "none";
   });
+});
+
+// Live preview of whichever markdown field is being typed in. Not an hx-post on the field,
+// because htmx would send the whole form along with it.
+let previewTimer;
+const showPreview = (field) => {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(
+    () => htmx.ajax("POST", "/preview", { target: "#preview", swap: "innerHTML", values: { preview: field.value } }),
+    300,
+  );
+};
+document.addEventListener("input", (e) => {
+  if (e.target.matches("textarea[data-preview]")) showPreview(e.target);
+});
+document.addEventListener("DOMContentLoaded", () => {
+  const first = document.querySelector("textarea[data-preview]");
+  if (first) showPreview(first);
+});
+
+// Page rows in the post editor: move up/down, remove (the last one stays)
+document.addEventListener("click", (e) => {
+  const row = e.target.closest(".page-row");
+  if (!row) return;
+  if (e.target.closest("[data-page-up]")) {
+    const prev = row.previousElementSibling;
+    if (prev) row.parentNode.insertBefore(row, prev);
+  } else if (e.target.closest("[data-page-down]")) {
+    const next = row.nextElementSibling;
+    if (next) row.parentNode.insertBefore(next, row);
+  } else if (e.target.closest("[data-page-delete]")) {
+    if (document.querySelectorAll(".page-row").length > 1) row.remove();
+  }
 });

@@ -1,0 +1,39 @@
+<dialog id="upload-image-modal"
+  class="m-auto w-full max-w-lg rounded-lg border border-slate-200 p-0 shadow-xl backdrop:bg-slate-900/50"
+>
+  <button
+    type="button"
+    aria-label="Lukk"
+    class="absolute top-2 right-2 border-0 shadow-none close-button-upload-modal"
+    >x</button>
+  <fieldset id="image-upload" class="mt-0 border-0">
+    <label>Slug: <input type="text" name="slug"></label>
+    <label>Alt: <input type="text" name="alt" autofocus></label>
+    <label>Fil: <input type="file" name="file" accept="image/*"></label>
+    <button type="button" hx-post="/images" hx-include="#image-upload" hx-encoding="multipart/form-data"
+            hx-target="#images" hx-swap="afterbegin"
+            data-clear="#image-upload input">
+      Last opp
+    </button>
+  </fieldset>
+</dialog>
+<dialog
+  id="image-modal"
+  class="m-auto w-full max-w-lg rounded-lg border border-slate-200 p-0 shadow-xl backdrop:bg-slate-900/50"
+>
+  <button type="button" aria-label="Lukk"
+    class="absolute top-2 right-2 border-0 shadow-none close-button-upload-modal">×</button>
+
+  <div class="group p-4 pr-10">
+    <h2 class="mt-0 text-lg">Bildar</h2>
+    <input type="search" id="image-search" placeholder="Søk etter slug…" autocomplete="off" class="mt-2">
+    <div id="images" class="mt-4 min-h-24">
+      <p class="py-6 text-center text-sm text-slate-500 group-has-[figure]:hidden">
+        Ingen bildar
+      </p>
+      {% for image in images %}
+        {% include "partials/image.html" %}
+      {% endfor %}
+    </div>
+  </div>
+</dialog>

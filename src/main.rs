@@ -1,15 +1,13 @@
 use crate::{
-    models::{
-        Admin, COST, Image, NewImage, NewTag, Site, Tag, TagLink, meta_description, project::{InsertProject, Langauge, Project, ProjectChanges, render_markdown, slugify},
-    }, rate_limit::{LoginLimiter, MAX_PER_IP, MAX_PER_USER}, schema::{
+    models::{Admin, COST, Image, NewImage, Site, post::slugify},
+    rate_limit::{LoginLimiter, MAX_PER_IP, MAX_PER_USER},
+    schema::{
         admins::{self, dsl as a_dsl},
-        images, project_tag_links, project_tags,
-        projects::{self, dsl as p_dsl},
-    }, templates::{
-        index::Index, project::{
-            AdminProjectRow, ImageItem, LoginTemplate, NotFoundTemplate, ProjectFormTemplate, ProjectTemplate, ProjectsTemplate, TagCheckbox,
-        },
+        images,
+        posts::dsl as p_dsl,
+        projects::dsl as pr_dsl,
     },
+    templates::views::{ImageItem, LoginTemplate, NotFoundTemplate},
 };
 use actix_files::NamedFile;
 use actix_multipart::form::{MultipartForm, tempfile::TempFile, text::Text};
@@ -38,16 +36,14 @@ use actix_web::{
 use anyhow::{Context, Result, anyhow, bail};
 use askama::Template;
 use diesel::{
-    BoolExpressionMethods, Connection, ExpressionMethods, OptionalExtension, PgConnection, QueryDsl, QueryResult, RunQueryDsl, SelectableHelper, dsl::{insert_into, not, now}, r2d2::{ConnectionManager, Pool, PooledConnection}, result::{DatabaseErrorKind, Error as DieselError},
+    Connection, ExpressionMethods, OptionalExtension, PgConnection, QueryDsl, QueryResult, RunQueryDsl, SelectableHelper, dsl::insert_into, r2d2::{ConnectionManager, Pool, PooledConnection}, result::{DatabaseErrorKind, Error as DieselError},
 };
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use dotenvy::dotenv;
 use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
-use log::{debug, error, info, warn};
+use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
-use serde_json::from_str;
 use std::{
-    collections::HashMap,
     env,
     future::{Ready, ready},
     path::PathBuf,
@@ -56,6 +52,7 @@ use std::{
 };
 
 pub mod admin;
+pub mod blog;
 pub mod models;
 pub mod rate_limit;
 pub mod schema;
@@ -139,7 +136,7 @@ pub fn issue_token(secret: &str, user: &str) -> Result<String> {
     )?)
 }
 
-fn redirect(to: &str) -> HttpResponse {
+pub fn redirect(to: &str) -> HttpResponse {
     HttpResponse::SeeOther()
         .insert_header((LOCATION, to))
         .finish()
@@ -150,11 +147,14 @@ fn to_login() -> Error {
 }
 
 /// Maps the diesel errors we care about to a proper status code
-fn db_err(err: DieselError) -> Error {
+pub fn db_err(err: DieselError) -> Error {
     match err {
         DieselError::NotFound => ErrorNotFound("Not found"),
         DieselError::DatabaseError(DatabaseErrorKind::UniqueViolation, info) => {
             ErrorConflict(info.message().to_string())
+        }
+        DieselError::DatabaseError(DatabaseErrorKind::ForeignKeyViolation, info) => {
+            ErrorBadRequest(info.message().to_string())
         }
         err => {
             error!("Database error: {err}");
@@ -163,14 +163,14 @@ fn db_err(err: DieselError) -> Error {
     }
 }
 
-fn html(body: String) -> HttpResponse {
+pub fn html(body: String) -> HttpResponse {
     HttpResponse::Ok()
         .content_type(ContentType::html())
         .body(body)
 }
 
 /// Empty form fields arrive as "" rather than missing
-fn non_empty(s: Option<String>) -> Option<String> {
+pub fn non_empty(s: Option<String>) -> Option<String> {
     s.filter(|s| !s.trim().is_empty())
 }
 
@@ -210,162 +210,12 @@ impl FromRequest for ProjectWriter {
     }
 }
 
-fn project_by_slug(conn: &mut PgConnection, slug: &str) -> QueryResult<Project> {
-    p_dsl::projects
-        .filter(p_dsl::slug.eq(slug))
-        .select(Project::as_select())
-        .first(conn)
-}
-
-fn tags_of(conn: &mut PgConnection, project_id: i32) -> QueryResult<Vec<Tag>> {
-    project_tag_links::table
-        .inner_join(project_tags::table)
-        .filter(project_tag_links::project_id.eq(project_id))
-        .select(Tag::as_select())
-        .order(project_tags::tag)
-        .load(conn)
-}
-
-fn all_tags(conn: &mut PgConnection) -> QueryResult<Vec<Tag>> {
-    project_tags::table
-        .select(Tag::as_select())
-        .order(project_tags::tag)
-        .load(conn)
-}
-
 /// Every uploaded image, newest first
-fn all_images(conn: &mut PgConnection) -> QueryResult<Vec<Image>> {
+pub fn all_images(conn: &mut PgConnection) -> QueryResult<Vec<Image>> {
     images::table
         .select(Image::as_select())
         .order(images::id.desc())
         .load(conn)
-}
-
-/// For every tag, how many projects use it, not counting `exclude` (the project being edited)
-fn tag_usage(
-    conn: &mut PgConnection,
-    exclude: Option<i32>,
-) -> QueryResult<std::collections::HashMap<i32, i64>> {
-    let mut query = project_tag_links::table
-        .group_by(project_tag_links::tag_id)
-        .select((project_tag_links::tag_id, diesel::dsl::count_star()))
-        .into_boxed();
-
-    if let Some(id) = exclude {
-        query = query.filter(project_tag_links::project_id.ne(id));
-    }
-
-    Ok(query.load::<(i32, i64)>(conn)?.into_iter().collect())
-}
-
-/// Replaces all of the project's tag links with `tag_ids`
-fn set_tags(conn: &mut PgConnection, project_id: i32, tag_ids: Vec<i32>) -> QueryResult<()> {
-    diesel::delete(project_tag_links::table.filter(project_tag_links::project_id.eq(project_id)))
-        .execute(conn)?;
-
-    if !tag_ids.is_empty() {
-        insert_into(project_tag_links::table)
-            .values(
-                tag_ids
-                    .into_iter()
-                    .map(|tag_id| TagLink { tag_id, project_id })
-                    .collect::<Vec<TagLink>>(),
-            )
-            .execute(conn)?;
-    }
-
-    Ok(())
-}
-
-#[get("/")]
-async fn index(app: web::Data<AppState>) -> Result<Index, Error> {
-    let mut conn = app.conn().await?;
-
-    let projects = p_dsl::projects
-        .filter(p_dsl::published.eq(true))
-        .order(p_dsl::created.desc())
-        .select(Project::as_select())
-        .load(&mut *conn)
-        .map_err(db_err)?;
-
-    debug!("Found {} projects", projects.len());
-
-    let description = projects
-        .iter()
-        .find(|p| p.pinned)
-        .map(|p| meta_description(&p.short_description));
-
-    Ok(Index {
-        projects,
-        site: app.site(),
-        description,
-    })
-}
-
-pub const TAG_PREFIX: &'static str = "tag_";
-
-#[derive(Debug, Deserialize)]
-pub struct ProjectForm {
-    title: String,
-    slug: Option<String>,
-    short_description: String,
-    post: String,
-    language: Langauge,
-    metadata: Option<String>,
-    css: Option<String>,
-    js: Option<String>,
-    published: Option<String>,
-    pinned: Option<String>,
-    #[serde(flatten)]
-    extra: HashMap<String, String>,
-}
-
-impl ProjectForm {
-    fn parse(self) -> Result<(ProjectChanges, Vec<i32>), Error> {
-        let tag_ids = self
-            .extra
-            .keys()
-            .filter_map(|k| k.strip_prefix(TAG_PREFIX))
-            .map(str::parse::<i32>)
-            .collect::<std::result::Result<Vec<i32>, _>>()
-            .map_err(|err| ErrorBadRequest(format!("Failed to parse int: {err:?}")))?;
-
-        let slug = non_empty(self.slug)
-            .map(|s| slugify(&s))
-            .unwrap_or_else(|| slugify(&self.title));
-
-        if slug.is_empty() {
-            return Err(ErrorBadRequest("Slug can't be empty"));
-        }
-
-        Ok((
-            ProjectChanges {
-                slug,
-                title: self.title,
-                short_description: self.short_description,
-                post: self.post,
-                language: self.language,
-                published: self.published.is_some(),
-                pinned: self.pinned.is_some(),
-                css: non_empty(self.css),
-                js: non_empty(self.js),
-            },
-            tag_ids,
-        ))
-    }
-}
-
-fn check_tags_exist(conn: &mut PgConnection, tag_ids: &[i32]) -> Result<(), Error> {
-    let tags = all_tags(conn).map_err(db_err)?;
-
-    if let Some(tag) = tag_ids.iter().find(|id| !tags.iter().any(|t| t.id == **id)) {
-        error!("Tag with id: {tag:?} does not exist");
-        return Err(ErrorBadRequest(format!(
-            "Tag with id: {tag:?} does not exist"
-        )));
-    }
-
-    Ok(())
 }
 
 #[derive(Debug, Deserialize)]
@@ -374,7 +224,7 @@ pub struct LogInForm {
     password: String,
 }
 
-fn render_page(status: StatusCode, template: impl Template) -> Result<HttpResponse, Error> {
+pub fn render_page(status: StatusCode, template: impl Template) -> Result<HttpResponse, Error> {
     let body = template.render().map_err(ErrorInternalServerError)?;
 
     Ok(HttpResponse::build(status)
@@ -500,7 +350,7 @@ async fn login(
 
     Ok(HttpResponse::SeeOther()
         .cookie(cookie)
-        .insert_header((LOCATION, "/projects"))
+        .insert_header((LOCATION, "/posts"))
         .finish())
 }
 
@@ -519,463 +369,8 @@ async fn logout() -> HttpResponse {
 
     HttpResponse::SeeOther()
         .cookie(cookie)
-        .insert_header((LOCATION, "/projects"))
+        .insert_header((LOCATION, "/posts"))
         .finish()
-}
-
-#[derive(Debug, Deserialize)]
-pub struct TagFilter {
-    tag: Option<String>,
-    page: Option<i64>,
-}
-
-const PROJECTS_PER_PAGE: i64 = 10;
-
-/// Drafts only for the admin, pinned only for the admin (the public sees those on `/`),
-/// and only projects having every one of `tags`
-fn filtered_projects(
-    admin: bool,
-    tags: Vec<String>,
-) -> projects::BoxedQuery<'static, diesel::pg::Pg> {
-    let mut query = p_dsl::projects.into_boxed();
-
-    if !admin {
-        query = query.filter(p_dsl::published.eq(true).and(p_dsl::pinned.eq(false)));
-    }
-
-    for tag in tags {
-        query = query.filter(
-            p_dsl::id.eq_any(
-                project_tag_links::table
-                    .inner_join(project_tags::table)
-                    .filter(project_tags::tag.eq(tag))
-                    .select(project_tag_links::project_id),
-            ),
-        );
-    }
-
-    query
-}
-
-/// Public list of published projects (optionally filtered by `?tag=`), `PROJECTS_PER_PAGE` at a time.
-/// Logged in admins also see drafts, and get edit/publish/pin/delete controls.
-#[get("/projects")]
-async fn projects_admin(
-    auth: Option<ProjectWriter>,
-    app: web::Data<AppState>,
-    web::Query(filter): web::Query<TagFilter>,
-) -> Result<ProjectsTemplate, Error> {
-    let mut conn = app.conn().await?;
-
-    let admin = auth.and_then(|ProjectWriter(claims)| {
-        a_dsl::admins
-            .select(Admin::as_select())
-            .filter(a_dsl::username.eq(claims.sub))
-            .first(&mut *conn)
-            .ok()
-    });
-
-    let active: Vec<String> = filter
-        .tag
-        .iter()
-        .flat_map(|t| t.split(','))
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map(String::from)
-        .collect();
-
-    let total = filtered_projects(admin.is_some(), active.clone())
-        .count()
-        .get_result::<i64>(&mut *conn)
-        .map_err(db_err)?;
-    let total_pages = ((total + PROJECTS_PER_PAGE - 1) / PROJECTS_PER_PAGE).max(1);
-    let page = filter.page.unwrap_or(1).clamp(1, total_pages);
-
-    let projects = filtered_projects(admin.is_some(), active.clone())
-        .order((p_dsl::pinned.desc(), p_dsl::created.desc()))
-        .limit(PROJECTS_PER_PAGE)
-        .offset((page - 1) * PROJECTS_PER_PAGE)
-        .select(Project::as_select())
-        .load(&mut *conn)
-        .map_err(db_err)?;
-
-    let tags = all_tags(&mut conn).map_err(db_err)?;
-
-    Ok(ProjectsTemplate {
-        projects,
-        admin,
-        tags,
-        site: app.site(),
-        active,
-        page,
-        total_pages,
-    })
-}
-
-#[get("/project/new")]
-async fn new_project_page(
-    _auth: ProjectWriter,
-    app: web::Data<AppState>,
-) -> Result<ProjectFormTemplate, Error> {
-    let mut conn = app.conn().await?;
-
-    let usage = tag_usage(&mut conn, None).map_err(db_err)?;
-    let tags = all_tags(&mut conn)
-        .map_err(db_err)?
-        .into_iter()
-        .map(|tag| {
-            let used = usage.get(&tag.id).copied().unwrap_or(0);
-            (tag, false, used)
-        })
-        .collect();
-
-    Ok(ProjectFormTemplate {
-        project: Project::default(),
-        tags,
-        language: Langauge::default(),
-        images: all_images(&mut conn).map_err(db_err)?,
-        action: "/project/new".to_string(),
-        site: app.site(),
-    })
-}
-
-#[post("/project/new")]
-async fn new_project(
-    auth: ProjectWriter,
-    app: web::Data<AppState>,
-    web::Form(form): Form<ProjectForm>,
-) -> Result<HttpResponse, Error> {
-    let (changes, tag_ids) = form.parse()?;
-
-    let mut conn = app.conn().await?;
-
-    check_tags_exist(&mut conn, &tag_ids)?;
-
-    let admin_id = a_dsl::admins
-        .filter(a_dsl::username.eq(auth.0.sub))
-        .select(a_dsl::id)
-        .first::<i32>(&mut *conn)
-        .map_err(db_err)?;
-
-    let new_project = InsertProject {
-        slug: changes.slug,
-        title: changes.title,
-        short_description: changes.short_description,
-        post: changes.post,
-        language: changes.language,
-        published: changes.published,
-        pinned: changes.pinned,
-        css: changes.css,
-        js: changes.js,
-        admin_id,
-    };
-
-    let project = conn
-        .transaction(|conn| {
-            let project = insert_into(projects::table)
-                .values(new_project)
-                .returning(Project::as_returning())
-                .get_result(conn)?;
-
-            set_tags(conn, project.id, tag_ids)?;
-
-            Ok::<_, DieselError>(project)
-        })
-        .map_err(db_err)?;
-
-    info!(
-        "Created project '{}' (published: {})",
-        project.slug, project.published
-    );
-    debug!("Saved project to db: {project:?}");
-
-    Ok(if project.published {
-        redirect(&format!("/project/{}", project.slug))
-    } else {
-        redirect("/projects")
-    })
-}
-
-#[get("/project/{slug}/edit")]
-async fn edit_project_page(
-    _auth: ProjectWriter,
-    app: web::Data<AppState>,
-    slug: web::Path<String>,
-) -> Result<ProjectFormTemplate, Error> {
-    let mut conn = app.conn().await?;
-
-    let project = project_by_slug(&mut conn, &slug).map_err(db_err)?;
-    let project_tags = tags_of(&mut conn, project.id).map_err(db_err)?;
-
-    let usage = tag_usage(&mut conn, Some(project.id)).map_err(db_err)?;
-    let tags = all_tags(&mut conn)
-        .map_err(db_err)?
-        .into_iter()
-        .map(|tag| {
-            let checked = project_tags.iter().any(|t| t.id == tag.id);
-            let used = usage.get(&tag.id).copied().unwrap_or(0);
-            (tag, checked, used)
-        })
-        .collect();
-
-    Ok(ProjectFormTemplate {
-        action: format!("/project/{}/edit", project.slug),
-        language: project.language,
-        project,
-        tags,
-        images: all_images(&mut conn).map_err(db_err)?,
-        site: app.site(),
-    })
-}
-
-#[post("/project/{slug}/edit")]
-async fn edit_project(
-    _auth: ProjectWriter,
-    app: web::Data<AppState>,
-    slug: web::Path<String>,
-    web::Form(form): Form<ProjectForm>,
-) -> Result<HttpResponse, Error> {
-    let (changes, tag_ids) = form.parse()?;
-
-    let mut conn = app.conn().await?;
-
-    check_tags_exist(&mut conn, &tag_ids)?;
-
-    let existing = project_by_slug(&mut conn, &slug).map_err(db_err)?;
-
-    let project = conn
-        .transaction(|conn| {
-            let project = diesel::update(p_dsl::projects.find(existing.id))
-                .set((changes, p_dsl::edited.eq(now)))
-                .returning(Project::as_returning())
-                .get_result(conn)?;
-
-            set_tags(conn, project.id, tag_ids)?;
-
-            Ok::<_, DieselError>(project)
-        })
-        .map_err(db_err)?;
-
-    info!("Edited project '{}'", project.slug);
-
-    Ok(if project.published {
-        redirect(&format!("/project/{}", project.slug))
-    } else {
-        redirect("/projects")
-    })
-}
-
-/// htmx: removes the project row (empty response replaces it)
-#[post("/project/{slug}/delete")]
-async fn delete_project(
-    _auth: ProjectWriter,
-    app: web::Data<AppState>,
-    slug: web::Path<String>,
-) -> Result<HttpResponse, Error> {
-    let mut conn = app.conn().await?;
-
-    let deleted = diesel::delete(p_dsl::projects.filter(p_dsl::slug.eq(slug.as_str())))
-        .execute(&mut *conn)
-        .map_err(db_err)?;
-
-    if deleted == 0 {
-        return Err(ErrorNotFound("Not found"));
-    }
-
-    info!("Deleted project '{slug}'");
-
-    Ok(HttpResponse::Ok().finish())
-}
-
-/// htmx: flips `published` or `pinned` and returns the updated row
-#[post("/project/{slug}/toggle/{field}")]
-async fn toggle_project(
-    _auth: ProjectWriter,
-    app: web::Data<AppState>,
-    path: web::Path<(String, String)>,
-) -> Result<AdminProjectRow, Error> {
-    let (slug, field) = path.into_inner();
-    let mut conn = app.conn().await?;
-
-    let target = p_dsl::projects.filter(p_dsl::slug.eq(slug));
-
-    let project = match field.as_str() {
-        "published" => diesel::update(target)
-            .set(p_dsl::published.eq(not(p_dsl::published)))
-            .returning(Project::as_returning())
-            .get_result(&mut *conn),
-        "pinned" => diesel::update(target)
-            .set(p_dsl::pinned.eq(not(p_dsl::pinned)))
-            .returning(Project::as_returning())
-            .get_result(&mut *conn),
-        _ => return Err(ErrorBadRequest("Can only toggle 'published' or 'pinned'")),
-    }
-    .map_err(db_err)?;
-
-    info!(
-        "Toggled {field} on project '{}' (published: {}, pinned: {})",
-        project.slug, project.published, project.pinned
-    );
-
-    Ok(AdminProjectRow { project })
-}
-
-#[derive(Debug, Deserialize)]
-pub struct PreviewForm {
-    post: String,
-}
-
-#[post("/preview")]
-async fn preview(_auth: ProjectWriter, web::Form(form): Form<PreviewForm>) -> HttpResponse {
-    html(render_markdown(&form.post))
-}
-
-#[post("/preview/full")]
-async fn preview_full(
-    _auth: ProjectWriter,
-    app: web::Data<AppState>,
-    web::Form(form): Form<ProjectForm>,
-) -> Result<HttpResponse, Error> {
-    let (changes, _tag_ids) = form.parse()?;
-
-    let project = Project {
-        slug: changes.slug,
-        title: changes.title,
-        short_description: changes.short_description,
-        post: changes.post,
-        language: changes.language,
-        published: changes.published,
-        pinned: changes.pinned,
-        css: changes.css,
-        js: changes.js,
-        ..Default::default()
-    };
-
-    let mut res = render_page(
-        StatusCode::OK,
-        ProjectTemplate {
-            description: meta_description(&project.short_description),
-            language: project.language,
-            project,
-            tags: Vec::new(),
-            is_admin: false,
-            site: app.site(),
-        },
-    )?;
-
-    // Only the editor itself may frame this, and the project's own script is inline
-    let headers = res.headers_mut();
-    headers.insert(X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN"));
-    headers.insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP_PREVIEW));
-
-    Ok(res)
-}
-
-#[derive(Debug, Deserialize)]
-pub struct NewTagForm {
-    new_tag: String,
-}
-
-/// htmx: creates a tag (or finds the existing one) and returns its checkbox, checked
-#[post("/api/tags")]
-async fn new_tag(
-    _auth: ProjectWriter,
-    app: web::Data<AppState>,
-    web::Form(form): Form<NewTagForm>,
-) -> Result<TagCheckbox, Error> {
-    let name = form.new_tag.trim().to_string();
-
-    if name.is_empty() {
-        return Err(ErrorBadRequest("Tag can't be empty"));
-    }
-
-    let mut conn = app.conn().await?;
-
-    let existing = project_tags::table
-        .filter(project_tags::tag.eq(&name))
-        .select(Tag::as_select())
-        .first(&mut *conn)
-        .optional()
-        .map_err(db_err)?;
-
-    let tag = match existing {
-        Some(tag) => tag,
-        None => {
-            let tag = insert_into(project_tags::table)
-                .values(NewTag { tag: name })
-                .returning(Tag::as_returning())
-                .get_result(&mut *conn)
-                .map_err(db_err)?;
-            info!("Created tag '{}'", tag.tag);
-            tag
-        }
-    };
-
-    Ok(TagCheckbox {
-        tag,
-        checked: true,
-        used_by_others: 0,
-    })
-}
-
-/// htmx: deletes the tag, which also unlinks it from every project (empty response removes it)
-#[post("/api/tags/{id}/delete")]
-async fn delete_tag(
-    _auth: ProjectWriter,
-    app: web::Data<AppState>,
-    id: web::Path<i32>,
-) -> Result<HttpResponse, Error> {
-    let mut conn = app.conn().await?;
-
-    diesel::delete(project_tags::table.find(*id))
-        .execute(&mut *conn)
-        .map_err(db_err)?;
-
-    info!("Deleted tag {}", *id);
-
-    Ok(HttpResponse::Ok().finish())
-}
-
-#[get("/project/{slug}")]
-async fn get_project_web(
-    auth: Option<ProjectWriter>,
-    app: web::Data<AppState>,
-    slug: web::Path<String>,
-) -> Result<HttpResponse, Error> {
-    let mut conn = app.conn().await?;
-
-    let project = project_by_slug(&mut conn, &slug).map_err(db_err)?;
-    let is_admin = auth.is_some();
-
-    // Drafts are only visible to the admin
-    if !project.published && !is_admin {
-        return Err(ErrorNotFound("Not found"));
-    }
-
-    let tags = tags_of(&mut conn, project.id).map_err(db_err)?;
-    let has_js = project.js.is_some();
-
-    let mut res = render_page(
-        StatusCode::OK,
-        ProjectTemplate {
-            description: meta_description(&project.short_description),
-            language: project.language,
-            project,
-            tags,
-            is_admin,
-            site: app.site(),
-        },
-    )?;
-
-    // The project's own script is inline, so this page has to allow that
-    if has_js {
-        res.headers_mut().insert(
-            CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static(CSP_INLINE_SCRIPTS),
-        );
-    }
-
-    Ok(res)
 }
 
 #[get("/robots.txt")]
@@ -988,21 +383,29 @@ async fn robots(app: web::Data<AppState>) -> HttpResponse {
 
 #[get("/sitemap.xml")]
 async fn sitemap(app: web::Data<AppState>) -> Result<HttpResponse, Error> {
-    let slugs = {
+    let (posts, projects) = {
         let mut conn = app.conn().await?;
 
-        p_dsl::projects
+        let posts = p_dsl::posts
             .filter(p_dsl::published.eq(true))
             .order(p_dsl::created.desc())
             .select(p_dsl::slug)
             .load::<String>(&mut *conn)
-            .map_err(db_err)?
+            .map_err(db_err)?;
+        let projects = pr_dsl::projects
+            .filter(pr_dsl::published.eq(true))
+            .order(pr_dsl::created.desc())
+            .select(pr_dsl::slug)
+            .load::<String>(&mut *conn)
+            .map_err(db_err)?;
+        (posts, projects)
     };
 
     // Slugs are only alphanumerics and dashes, so nothing here needs XML escaping
-    let urls = ["".to_string(), "/projects".to_string()]
+    let urls = ["".to_string(), "/posts".to_string(), "/projects".to_string()]
         .into_iter()
-        .chain(slugs.into_iter().map(|slug| format!("/project/{slug}")))
+        .chain(posts.into_iter().map(|slug| format!("/post/{slug}")))
+        .chain(projects.into_iter().map(|slug| format!("/project/{slug}")))
         .map(|path| format!("  <url><loc>{}{path}</loc></url>\n", app.site_url))
         .collect::<String>();
 
@@ -1124,8 +527,8 @@ const CSP: &str ="default-src 'self'; script-src 'self'; style-src 'self' 'unsaf
 
 /// For project pages with their own inline script
 /// The editor's preview iframe: like `CSP_INLINE_SCRIPTS`, but framable by our own pages
-const CSP_PREVIEW: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
-const CSP_INLINE_SCRIPTS: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+pub const CSP_PREVIEW: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+pub const CSP_INLINE_SCRIPTS: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 /// Renders the 404 page, also for paths no route matches. htmx requests keep the plain response,
 /// since a whole page would end up inside a row or a form.
@@ -1313,22 +716,10 @@ async fn main() -> Result<()> {
             .wrap(ErrorHandlers::new().handler(StatusCode::NOT_FOUND, not_found))
             .wrap(from_fn(harden))
             .wrap(Logger::default())
-            .service(index)
+            .configure(blog::routes)
             .service(login_page)
             .service(login)
             .service(logout)
-            .service(projects_admin)
-            .service(new_project_page)
-            .service(new_project)
-            .service(get_project_web)
-            .service(edit_project_page)
-            .service(edit_project)
-            .service(delete_project)
-            .service(toggle_project)
-            .service(preview)
-            .service(preview_full)
-            .service(new_tag)
-            .service(delete_tag)
             .service(upload_image)
             .service(get_image)
             .service(delete_image)

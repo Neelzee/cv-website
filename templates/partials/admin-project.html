@@ -4,14 +4,11 @@
     {{ project.short_description }}
   </section>
   <a href="/project/{{ project.slug }}/edit">Edit</a>
-  <button hx-post="/project/{{ project.slug }}/toggle/published" hx-target="#project-{{ project.id }}" hx-swap="outerHTML">
+  <button hx-post="/project/{{ project.slug }}/toggle-published" hx-target="#project-{{ project.id }}" hx-swap="outerHTML">
     {% if project.published %}Unpublish{% else %}Publish{% endif %}
   </button>
-  <button hx-post="/project/{{ project.slug }}/toggle/pinned" hx-target="#project-{{ project.id }}" hx-swap="outerHTML">
-    {% if project.pinned %}Unpin{% else %}Pin{% endif %}
-  </button>
   <button hx-post="/project/{{ project.slug }}/delete" hx-target="#project-{{ project.id }}" hx-swap="outerHTML"
-          hx-confirm="Delete '{{ project.title }}'?">
+          hx-confirm="Delete '{{ project.title }}'? Its posts are kept.">
     Delete
   </button>
 </article>

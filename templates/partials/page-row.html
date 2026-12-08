@@ -1,0 +1,12 @@
+<div class="page-row mt-4 rounded-md border border-slate-200 p-3">
+  <div class="flex items-center gap-2">
+    <input type="text" name="page_title" value="{{ page.title_text() }}" placeholder="Sidetittel (berre med fleire sider)" class="mt-0 min-w-0 flex-1">
+    <button type="button" data-page-up title="Opp" aria-label="Flytt opp">&uarr;</button>
+    <button type="button" data-page-down title="Ned" aria-label="Flytt ned">&darr;</button>
+    <button type="button" data-page-delete title="Fjern side" aria-label="Fjern side">&times;</button>
+  </div>
+  <label>
+    Side (markdown):*
+    <textarea name="page_body" required data-preview>{{ page.body }}</textarea>
+  </label>
+</div>

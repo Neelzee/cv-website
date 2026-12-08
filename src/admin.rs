@@ -2,8 +2,8 @@ use crate::{
     AppState, ProjectWriter, db_err,
     models::{NewSiteLink, SiteLink},
     redirect,
-    schema::{images, projects, site_links},
-    templates::project::AdminTemplate,
+    schema::{images, posts, site_links},
+    templates::views::AdminTemplate,
 };
 use actix_files::NamedFile;
 use actix_multipart::form::{MultipartForm, tempfile::TempFile};
@@ -59,12 +59,12 @@ async fn collect_status(app: &AppState) -> Status {
 
     let counts = async {
         let mut conn = app.conn().await.map_err(|e| e.to_string())?;
-        let total: i64 = projects::table
+        let total: i64 = posts::table
             .count()
             .get_result(&mut *conn)
             .map_err(|e| e.to_string())?;
-        let published: i64 = projects::table
-            .filter(projects::published.eq(true))
+        let published: i64 = posts::table
+            .filter(posts::published.eq(true))
             .count()
             .get_result(&mut *conn)
             .map_err(|e| e.to_string())?;
@@ -104,11 +104,29 @@ pub async fn status(_auth: ProjectWriter, app: web::Data<AppState>) -> HttpRespo
 }
 
 #[get("/admin")]
-pub async fn admin_page(_auth: ProjectWriter, app: web::Data<AppState>) -> AdminTemplate {
-    AdminTemplate {
+pub async fn admin_page(
+    _auth: ProjectWriter,
+    app: web::Data<AppState>,
+) -> Result<AdminTemplate, Error> {
+    let mut conn = app.conn().await?;
+
+    let posts = posts::table
+        .filter(posts::published.eq(true))
+        .order(posts::title)
+        .select((posts::id, posts::title))
+        .load::<(i32, String)>(&mut *conn)
+        .map_err(db_err)?;
+    let about_id = crate::blog::about_post_id(&mut conn)
+        .map_err(db_err)?
+        .unwrap_or(0);
+    drop(conn);
+
+    Ok(AdminTemplate {
         site: app.site(),
         status: collect_status(&app).await,
-    }
+        posts,
+        about_id,
+    })
 }
 
 #[derive(Debug, Deserialize)]

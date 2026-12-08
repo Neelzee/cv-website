@@ -11,7 +11,8 @@ anyhow = "1.0.104"
 askama = "0.16.1"
 askama_web = { version = "0.16.0", features = ["actix-web-4"] }
 bcrypt = "0.19.3"
-diesel = { version = "2.3.14", features = ["postgres", "serde_json", "r2d2"] }
+diesel = { version = "2.3.14", features = ["postgres", "serde_json", "r2d2", "chrono"] }
+chrono = "0.4"
 dotenvy = "0.15.7"
 env_logger = "0.11.11"
 jsonwebtoken = { version = "11.1.0", features = ["rust_crypto"] }

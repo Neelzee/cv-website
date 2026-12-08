@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block content %}
+{% if let Some(admin) = admin %}
+<nav class="actions">
+  <a href="/post/new" class="btn rounded-md bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-700">Nytt innlegg</a>
+  <a href="/projects">Prosjekt</a>
+  <a href="/admin">Admin</a>
+  <form method="post" action="/logout" class="ml-auto">
+    <button type="submit">Log ut</button>
+  </form>
+</nav>
+{% endif %}
+<details class="group my-4"{% if !active.is_empty() %} open{% endif %}>
+  <summary class="w-full cursor-pointer list-inside list-item rounded-lg border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-900 shadow-sm hover:border-indigo-300 sm:w-fit sm:rounded-md sm:border-0 sm:bg-transparent sm:px-3 sm:py-1.5 sm:font-medium sm:text-indigo-700 sm:shadow-none sm:hover:bg-indigo-50">
+    Filtrer{% if !active.is_empty() %} ({{ active.len() }}){% endif %}
+  </summary>
+<nav class="tags" aria-label="Tags">
+  <a href="/posts"{% if active.is_empty() %} aria-current="true"{% endif %}>alle</a>
+  {% for tag in tags %}
+    <a href="{{ self.tag_url(tag.tag.as_str()) }}"{% if self.is_active(tag.tag.as_str()) %} aria-current="true"{% endif %}>{{ tag.tag }}</a>
+  {% endfor %}
+</nav>
+</details>
+{% if posts.is_empty() %}<p class="text-slate-500">Ingen innlegg</p>{% endif %}
+<div class="grid gap-4 sm:grid-cols-2">
+{% for post in posts %}
+  {% if admin.is_some() %}
+    {% include "partials/admin-post.html" %}
+  {% else %}
+    {% include "partials/preview-post.html" %}
+  {% endif %}
+{% endfor %}
+</div>
+{% if total_pages > 1 %}
+<nav class="actions mt-8 justify-center" aria-label="Sider">
+  {% if page > 1 %}
+    <a href="{{ self.page_url(page - 1) }}" rel="prev">&larr; Førre</a>
+  {% endif %}
+  <span>Side {{ page }} av {{ total_pages }}</span>
+  {% if page < total_pages %}
+    <a href="{{ self.page_url(page + 1) }}" rel="next">Neste &rarr;</a>
+  {% endif %}
+</nav>
+{% endif %}
+{% endblock %}

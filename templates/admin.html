@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <nav class="actions">
-  <a href="/projects">&larr; Prosjekt</a>
+  <a href="/posts">&larr; Innlegg</a>
 </nav>
 <h1 class="text-3xl font-bold tracking-tight text-slate-900">Admin</h1>
 
@@ -12,10 +12,25 @@
     <dt class="font-medium">Versjon</dt><dd>{{ status.version }} ({{ status.profile }})</dd>
     <dt class="font-medium">Oppetid</dt><dd>{{ status.uptime }}</dd>
     <dt class="font-medium">Database</dt><dd>{{ status.database }}</dd>
-    <dt class="font-medium">Prosjekt</dt><dd>{{ status.projects }} publisert, {{ status.drafts }} utkast</dd>
+    <dt class="font-medium">Innlegg</dt><dd>{{ status.projects }} publisert, {{ status.drafts }} utkast</dd>
     <dt class="font-medium">Bilete</dt><dd>{{ status.images }}</dd>
   </dl>
   <p><a href="/status">JSON</a></p>
+</fieldset>
+
+<fieldset>
+  <legend>Om meg (framsida)</legend>
+  <form method="post" action="/admin/about">
+    <label>Innlegg:
+      <select name="post_id">
+        <option value="">(ingen)</option>
+        {% for (id, title) in posts %}
+          <option value="{{ id }}"{% if id.clone() == about_id %} selected{% endif %}>{{ title }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Lagre</button>
+  </form>
 </fieldset>
 
 <fieldset>

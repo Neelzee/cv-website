@@ -12,3 +12,4 @@ uploads/
 *.pdf
 htmx-*.min.js
 static/tailwind.css
+*.dump

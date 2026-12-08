@@ -1,18 +1,7 @@
-use std::io::Write;
 use anyhow::{Context, Result, anyhow};
-use diesel::{
-    AsChangeset, Selectable,
-    deserialize::{FromSql, FromSqlRow, Queryable},
-    expression::AsExpression,
-    pg::Pg,
-    prelude::Insertable,
-    serialize::{IsNull, ToSql},
-};
-use pulldown_cmark::{Options, Parser, html::push_html};
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use crate::schema::sql_types::Lang;
+use diesel::{Selectable, deserialize::Queryable, prelude::Insertable};
 
+pub mod post;
 pub mod project;
 
 #[derive(Queryable, Selectable)]
@@ -37,15 +26,23 @@ impl Admin {
 
 
 #[derive(Queryable, Selectable, Insertable)]
+#[diesel(table_name = crate::schema::post_tag_links)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct PostTagLink {
+    pub tag_id: i32,
+    pub post_id: i32,
+}
+
+#[derive(Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::project_tag_links)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
-pub struct TagLink {
+pub struct ProjectTagLink {
     pub tag_id: i32,
     pub project_id: i32,
 }
 
 #[derive(Debug, Queryable, Selectable)]
-#[diesel(table_name = crate::schema::project_tags)]
+#[diesel(table_name = crate::schema::tags)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Tag {
     pub id: i32,
@@ -53,7 +50,7 @@ pub struct Tag {
 }
 
 #[derive(Insertable)]
-#[diesel(table_name = crate::schema::project_tags)]
+#[diesel(table_name = crate::schema::tags)]
 pub struct NewTag {
     pub tag: String,
 }
