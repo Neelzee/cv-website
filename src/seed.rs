@@ -8,11 +8,12 @@
 use crate::{
     models::{
         COST,
-        project::{InsertProject, Langauge, slugify},
+        post::{InsertPost, Langauge, NewPage, slugify},
+        project::InsertProject,
     },
     schema::{
-        admins, image_links, image_tag_links, image_tags, images, project_tag_links, project_tags,
-        projects,
+        admin_settings, admins, image_links, image_tag_links, image_tags, images, post_pages,
+        post_tag_links, posts, project_tag_links, projects, tags,
     },
 };
 use anyhow::Result;
@@ -45,7 +46,7 @@ const TITLES: [&str; 20] = [
 ];
 
 pub fn is_empty(conn: &mut PgConnection) -> Result<bool> {
-    Ok(projects::table.count().get_result::<i64>(conn)? == 0)
+    Ok(posts::table.count().get_result::<i64>(conn)? == 0)
 }
 
 fn image_paths() -> Vec<PathBuf> {
@@ -93,12 +94,12 @@ pub fn seed(conn: &mut PgConnection, upload_dir: &Path) -> Result<()> {
         let tag_ids: Vec<i32> = TAGS
             .iter()
             .map(|t| {
-                insert_into(project_tags::table)
-                    .values(project_tags::tag.eq(*t))
-                    .on_conflict(project_tags::tag)
+                insert_into(tags::table)
+                    .values(tags::tag.eq(*t))
+                    .on_conflict(tags::tag)
                     .do_update()
-                    .set(project_tags::tag.eq(*t))
-                    .returning(project_tags::id)
+                    .set(tags::tag.eq(*t))
+                    .returning(tags::id)
                     .get_result(conn)
             })
             .collect::<Result<_, _>>()?;
@@ -152,13 +153,46 @@ pub fn seed(conn: &mut PgConnection, upload_dir: &Path) -> Result<()> {
             image_ids.push((slug, id));
         }
 
+        // One project grouping the first few posts
+        let project_id: i32 = match projects::table
+            .filter(projects::slug.eq("dummy-project"))
+            .select(projects::id)
+            .first(conn)
+            .optional()?
+        {
+            Some(id) => id,
+            None => {
+                let id: i32 = insert_into(projects::table)
+                    .values(InsertProject {
+                        slug: "dummy-project".to_string(),
+                        title: "Dummy Project".to_string(),
+                        short_description: "Several posts about the same thing.".to_string(),
+                        body: "# Dummy Project\n\nA project is a group of posts.".to_string(),
+                        js: None,
+                        css: None,
+                        published: true,
+                    })
+                    .returning(projects::id)
+                    .get_result(conn)?;
+                for k in 0..3 {
+                    insert_into(project_tag_links::table)
+                        .values((
+                            project_tag_links::tag_id.eq(tag_ids[k * 2]),
+                            project_tag_links::project_id.eq(id),
+                        ))
+                        .execute(conn)?;
+                }
+                id
+            }
+        };
+
         let mut created = 0;
         for (n, title) in TITLES.into_iter().enumerate() {
             let slug = slugify(title);
             let norwegian = matches!(n, 3 | 4 | 9 | 17);
             let language = if norwegian { Langauge::No } else { Langauge::En };
 
-            // 1-3 images per project, rotating through what's available
+            // 1-3 images per post, rotating through what's available
             let linked: Vec<&(String, i32)> = (0..(1 + n % 3))
                 .filter_map(|k| {
                     (!image_ids.is_empty()).then(|| &image_ids[(n * 2 + k) % image_ids.len()])
@@ -169,39 +203,69 @@ pub fn seed(conn: &mut PgConnection, upload_dir: &Path) -> Result<()> {
                 .map(|(slug, _)| format!("\n![Dummy picture](/image/{slug})\n"))
                 .collect();
 
-            let inserted: Option<i32> = insert_into(projects::table)
-                .values(InsertProject {
+            let inserted: Option<i32> = insert_into(posts::table)
+                .values(InsertPost {
                     slug,
                     title: title.to_string(),
-                    short_description: format!("Dummy project #{}: {title}.", n + 1),
-                    post: format!(
-                        "# {title}\n\nLorem ipsum dolor sit amet, **consectetur** adipiscing elit. \
-                         Sed do eiusmod tempor incididunt ut labore.\n\n\
-                         - First point\n- Second point\n\n\
-                         ```rust\nfn main() {{ println!(\"hi\"); }}\n```\n{images_md}"
-                    ),
+                    short_description: format!("Dummy post #{}: {title}.", n + 1),
                     language,
                     published: n != 5 && n % 7 != 6,
-                    // Exactly one seeded project is pinned
-                    pinned: n == 0,
                     admin_id,
+                    project_id: (n < 3).then_some(project_id),
                     ..Default::default()
                 })
-                .on_conflict(projects::slug)
+                .on_conflict(posts::slug)
                 .do_nothing()
-                .returning(projects::id)
+                .returning(posts::id)
                 .get_result(conn)
                 .optional()?;
 
-            // Existing project: leave it and its links alone
-            let Some(project_id) = inserted else { continue };
+            // Existing post: leave it and its links alone
+            let Some(post_id) = inserted else { continue };
             created += 1;
 
+            let body = format!(
+                "# {title}\n\nLorem ipsum dolor sit amet, **consectetur** adipiscing elit. \
+                 Sed do eiusmod tempor incididunt ut labore.\n\n\
+                 - First point\n- Second point\n\n\
+                 ```rust\nfn main() {{ println!(\"hi\"); }}\n```\n{images_md}"
+            );
+            // The second post has several pages
+            let pages: Vec<(Option<&str>, String)> = if n == 1 {
+                vec![
+                    (Some("Overview"), body),
+                    (Some("Details"), "Second page of a multi-page post.".to_string()),
+                ]
+            } else {
+                vec![(None, body)]
+            };
+            for (position, (page_title, body)) in pages.into_iter().enumerate() {
+                insert_into(post_pages::table)
+                    .values(NewPage {
+                        post_id,
+                        position: position as i32,
+                        slug: page_title.map(slugify),
+                        title: page_title.map(String::from),
+                        body,
+                    })
+                    .execute(conn)?;
+            }
+
+            // Exactly one seeded post is the about post
+            if n == 0 {
+                insert_into(admin_settings::table)
+                    .values((admin_settings::id.eq(true), admin_settings::about_post_id.eq(post_id)))
+                    .on_conflict(admin_settings::id)
+                    .do_update()
+                    .set(admin_settings::about_post_id.eq(post_id))
+                    .execute(conn)?;
+            }
+
             for k in 0..(1 + n % 4) {
-                insert_into(project_tag_links::table)
+                insert_into(post_tag_links::table)
                     .values((
-                        project_tag_links::tag_id.eq(tag_ids[(n * 3 + k * 5) % TAGS.len()]),
-                        project_tag_links::project_id.eq(project_id),
+                        post_tag_links::tag_id.eq(tag_ids[(n * 3 + k * 5) % TAGS.len()]),
+                        post_tag_links::post_id.eq(post_id),
                     ))
                     .on_conflict_do_nothing()
                     .execute(conn)?;
@@ -210,14 +274,14 @@ pub fn seed(conn: &mut PgConnection, upload_dir: &Path) -> Result<()> {
                 insert_into(image_links::table)
                     .values((
                         image_links::image_id.eq(image_id),
-                        image_links::project_id.eq(project_id),
+                        image_links::post_id.eq(post_id),
                     ))
                     .execute(conn)?;
             }
         }
 
         info!(
-            "Seeded {} tags, {} images and {created} new projects. Admin login: {DEV_USER} / {DEV_PASSWORD}",
+            "Seeded {} tags, {} images and {created} new posts. Admin login: {DEV_USER} / {DEV_PASSWORD}",
             TAGS.len(),
             image_ids.len()
         );

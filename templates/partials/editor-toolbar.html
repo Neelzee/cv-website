@@ -1,0 +1,22 @@
+<div
+  class="z-[5] -mx-4 mb-4 flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white/90 px-4 py-2 sm:-mx-6 sm:px-6 lg:sticky lg:top-[61px] backdrop-blur"
+  >
+  <button id="open-button-upload-modal">Last opp bildar</button>
+  <button id="open-button-image-modal">Sjå bildar</button>
+  <div
+    class="flex w-full items-center gap-2 sm:ml-auto sm:w-auto"
+  >
+    <input
+      type="text"
+      id="new_tag"
+      name="new_tag"
+      placeholder="New tag"
+      class="mt-0 min-w-0 flex-1 sm:w-40 sm:flex-none"
+    >
+    <button type="button" hx-post="/api/tags" hx-include="#new_tag" hx-target="#tag-list" hx-swap="beforeend"
+            data-clear="#new_tag">
+      Legg til tag
+    </button>
+  </div>
+</div>
+

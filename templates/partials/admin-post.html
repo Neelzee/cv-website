@@ -1,0 +1,14 @@
+<article id="post-{{ post.id }}" class="mini-project admin-project">
+  <a href="/post/{{ post.slug }}"><h4>{{ post.title }}</h4></a>
+  <section class="short_description">
+    {{ post.short_description }}
+  </section>
+  <a href="/post/{{ post.slug }}/edit">Edit</a>
+  <button hx-post="/post/{{ post.slug }}/toggle-published" hx-target="#post-{{ post.id }}" hx-swap="outerHTML">
+    {% if post.published %}Unpublish{% else %}Publish{% endif %}
+  </button>
+  <button hx-post="/post/{{ post.slug }}/delete" hx-target="#post-{{ post.id }}" hx-swap="outerHTML"
+          hx-confirm="Delete '{{ post.title }}'?">
+    Delete
+  </button>
+</article>

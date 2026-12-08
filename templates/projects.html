@@ -3,6 +3,7 @@
 {% if let Some(admin) = admin %}
 <nav class="actions">
   <a href="/project/new" class="btn rounded-md bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-700">Nytt prosjekt</a>
+  <a href="/posts">Innlegg</a>
   <a href="/admin">Admin</a>
   <form method="post" action="/logout" class="ml-auto">
     <button type="submit">Log ut</button>
@@ -30,15 +31,4 @@
   {% endif %}
 {% endfor %}
 </div>
-{% if total_pages > 1 %}
-<nav class="actions mt-8 justify-center" aria-label="Sider">
-  {% if page > 1 %}
-    <a href="{{ self.page_url(page - 1) }}" rel="prev">&larr; Førre</a>
-  {% endif %}
-  <span>Side {{ page }} av {{ total_pages }}</span>
-  {% if page < total_pages %}
-    <a href="{{ self.page_url(page + 1) }}" rel="next">Neste &rarr;</a>
-  {% endif %}
-</nav>
-{% endif %}
 {% endblock %}

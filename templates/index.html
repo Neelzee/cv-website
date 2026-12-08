@@ -11,20 +11,22 @@
 
 {% block content %}
   <div class="mt-2 flex flex-col gap-8 sm:mt-8 md:flex-row md:items-start">
-  <aside id="mini-projects" class="order-last grid gap-3 md:order-first md:w-1/3 md:shrink-0 md:gap-4">
-    <h3 class="text-sm font-semibold tracking-wide text-slate-500 uppercase">Andre prosjekt</h3>
-    {% for project in projects %}
-      {% if !project.pinned %}
-        {% include "partials/mini-project.html" %}
-      {% endif %}
+  <aside id="mini-posts" class="order-last grid gap-3 md:order-first md:w-1/3 md:shrink-0 md:gap-4">
+    <h3 class="text-sm font-semibold tracking-wide text-slate-500 uppercase">Innlegg</h3>
+    {% for post in posts %}
+      {% include "partials/mini-post.html" %}
     {% endfor %}
+    <a href="/posts" class="text-sm">Alle innlegg &rarr;</a>
   </aside>
-  <section id="pinned-articles" class="min-w-0 space-y-12 md:flex-1">
-    {% for project in projects %}
-      {% if project.pinned %}
-        {% include "partials/project.html" %}
+  <section id="about" class="min-w-0 space-y-12 md:flex-1">
+    {% if let Some(about) = about %}
+      <article class="project prose prose-sm sm:prose-base prose-slate max-w-none break-words prose-a:text-indigo-700">
+        {{ about.html|safe }}
+      </article>
+      {% if about.has_more %}
+        <a href="/post/{{ about.slug }}">Les meir &rarr;</a>
       {% endif %}
-    {% endfor %}
+    {% endif %}
   </section>
   </div>
 {% endblock %}
