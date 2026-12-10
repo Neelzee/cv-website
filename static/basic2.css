@@ -1,0 +1,26 @@
+/* Syntax highlighting for ```basic2 blocks. Classes come from src/basic2_highlights.rs (NAMES order).
+   Everything is scoped to .language-basic2, so other code blocks are untouched. */
+pre:has(> code.language-basic2) {
+  background: #282c34;
+  color: #abb2bf;
+}
+
+code.language-basic2 .hl-keyword { color: #c678dd; font-weight: 600; }
+code.language-basic2 .hl-string { color: #98c379; }
+code.language-basic2 .hl-comment { color: #7f848e; font-style: italic; }
+code.language-basic2 .hl-number,
+code.language-basic2 .hl-number-float,
+code.language-basic2 .hl-boolean,
+code.language-basic2 .hl-constant,
+code.language-basic2 .hl-constant-builtin { color: #d19a66; }
+code.language-basic2 .hl-function,
+code.language-basic2 .hl-function-call { color: #61afef; }
+code.language-basic2 .hl-type,
+code.language-basic2 .hl-type-builtin { color: #e5c07b; }
+code.language-basic2 .hl-module { color: #56b6c2; }
+code.language-basic2 .hl-operator,
+code.language-basic2 .hl-punctuation-bracket,
+code.language-basic2 .hl-punctuation-delimiter { color: #abb2bf; }
+code.language-basic2 .hl-variable { color: #abb2bf; }
+code.language-basic2 .hl-variable-parameter,
+code.language-basic2 .hl-property { color: #e06c75; }

@@ -43,12 +43,9 @@ use dotenvy::dotenv;
 use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
+use tree_sitter_highlight::HighlightConfiguration;
 use std::{
-    env,
-    future::{Ready, ready},
-    path::PathBuf,
-    sync::RwLock,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    env, future::{Ready, ready}, path::PathBuf, sync::{OnceLock, RwLock}, time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 pub mod admin;
@@ -59,8 +56,11 @@ pub mod schema;
 #[cfg(debug_assertions)]
 pub mod seed;
 pub mod templates;
+pub mod basic2_highlights;
 
 pub const TOKEN: &'static str = "token";
+
+pub static CFG: OnceLock<HighlightConfiguration> = OnceLock::new();
 
 pub type DbPool = Pool<ConnectionManager<PgConnection>>;
 pub type DbConn = PooledConnection<ConnectionManager<PgConnection>>;
@@ -645,6 +645,14 @@ fn set_password(db_url: &str, username: &str) -> Result<()> {
     Ok(())
 }
 
+const NAMES: [&str; 19] = [
+  "variable", "variable.parameter", "property", "module",
+  "comment", "string", "number", "number.float", "boolean",
+  "constant", "constant.builtin",
+  "keyword", "operator", "punctuation.bracket", "punctuation.delimiter",
+  "type", "type.builtin", "function", "function.call",
+];
+
 #[actix_web::main]
 async fn main() -> Result<()> {
     dotenv().ok();
@@ -661,6 +669,15 @@ async fn main() -> Result<()> {
             .context("Usage: cv-webpage set-password <username>")?;
         return set_password(&db_url, &username);
     }
+
+    let mut cfg = HighlightConfiguration::new(
+                tree_sitter_basic2::LANGUAGE.into(), "basic2",
+                tree_sitter_basic2::HIGHLIGHTS_QUERY, "", "")?;
+    cfg.configure(&NAMES);
+
+    CFG.set(cfg)
+        .map_err(|_| 0)
+        .expect("Should not be set before this");
 
     // Debug builds only: `seed` is run by scripts/dev-run.sh (the cargo runner) on `cargo run`
     #[cfg(debug_assertions)]

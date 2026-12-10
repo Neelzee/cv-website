@@ -8,8 +8,9 @@ use diesel::{
     prelude::Insertable,
     serialize::{IsNull, ToSql},
 };
-use pulldown_cmark::{Options, Parser, html::push_html};
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd, html::push_html};
 use serde::{Deserialize, Serialize};
+use crate::basic2_highlights::highlight_b2;
 use crate::schema::sql_types::Lang;
 
 #[derive(Debug, Queryable, Selectable, Default)]
@@ -167,8 +168,29 @@ pub struct PostChanges {
 pub const OPTIONS: Options = Options::all();
 
 pub fn render_markdown(post: &str) -> String {
+    let mut in_b2 = false;
+    let mut code = String::new();
+
+    // `basic2` fences are buffered and replaced by one pre-highlighted Html event
+    let events = Parser::new_ext(post, OPTIONS).filter_map(|ev| match ev {
+        Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))) if &*lang == "basic2" => {
+            in_b2 = true;
+            code.clear();
+            None
+        }
+        Event::Text(t) if in_b2 => {
+            code.push_str(&t);
+            None
+        }
+        Event::End(TagEnd::CodeBlock) if in_b2 => {
+            in_b2 = false;
+            Some(Event::Html(highlight_b2(&code).into()))
+        }
+        other => Some(other),
+    });
+
     let mut buf = String::new();
-    push_html(&mut buf, Parser::new_ext(post, OPTIONS));
+    push_html(&mut buf, events);
     buf
 }
 
