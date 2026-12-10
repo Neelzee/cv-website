@@ -2770,7 +2770,7 @@ dependencies = [
 [[package]]
 name = "tree-sitter-basic2"
 version = "0.1.0"
-source = "git+https://github.com/Neelzee/basic2#3b34d40e23386354876121159c8fdbfea0ef60b8"
+source = "git+https://github.com/Neelzee/basic2#c046a40e7412ecd7cd66b9ce6d999363cc5fcf43"
 dependencies = [
  "cc",
  "tree-sitter-language",

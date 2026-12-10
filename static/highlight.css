@@ -17,6 +17,7 @@ code.hl .hl-function,
 code.hl .hl-function-call { color: #61afef; }
 code.hl .hl-type,
 code.hl .hl-type-builtin { color: #e5c07b; }
+code.hl .hl-type-interface { color: #e5c07b; font-style: italic; }
 code.hl .hl-module { color: #56b6c2; }
 code.hl .hl-operator,
 code.hl .hl-punctuation-bracket,

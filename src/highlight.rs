@@ -4,7 +4,7 @@ use log::error;
 use tree_sitter_highlight::{HighlightConfiguration, Highlighter, HtmlRenderer};
 
 // https://docs.rs/tree-sitter-highlight/latest/tree_sitter_highlight/
-pub const NAMES: [&str; 26] = [
+pub const NAMES: [&str; 27] = [
     "attribute",
     "comment",
     "constant",
@@ -28,6 +28,7 @@ pub const NAMES: [&str; 26] = [
     "tag",
     "type",
     "type.builtin",
+    "type.interface",
     "variable",
     "variable.builtin",
     "variable.parameter",
