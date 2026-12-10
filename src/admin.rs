@@ -3,7 +3,7 @@ use crate::{
     models::{NewSiteLink, SiteLink},
     redirect,
     schema::{images, posts, site_links},
-    templates::views::AdminTemplate,
+    templates::views::{AdminStatusTemplate, AdminTemplate},
 };
 use actix_files::NamedFile;
 use actix_multipart::form::{MultipartForm, tempfile::TempFile};
@@ -100,6 +100,16 @@ pub async fn status(_auth: ProjectWriter, app: web::Data<AppState>) -> HttpRespo
     HttpResponse::Ok()
         .insert_header(("Cache-Control", "no-store"))
         .json(collect_status(&app).await)
+}
+
+#[get("/admin/status-fragment")]
+pub async fn status_fragment(
+    _auth: ProjectWriter,
+    app: web::Data<AppState>,
+) -> AdminStatusTemplate {
+    AdminStatusTemplate {
+        status: collect_status(&app).await,
+    }
 }
 
 #[get("/admin")]

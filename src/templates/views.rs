@@ -190,6 +190,12 @@ pub struct AdminTemplate {
 }
 
 #[derive(Template, WebTemplate)]
+#[template(path = "partials/admin_status.html")]
+pub struct AdminStatusTemplate {
+    pub status: crate::admin::Status,
+}
+
+#[derive(Template, WebTemplate)]
 #[template(path = "not_found.html")]
 pub struct NotFoundTemplate {
     pub site: Site,

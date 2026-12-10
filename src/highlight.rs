@@ -155,7 +155,6 @@ static CONFIGS: LazyLock<HashMap<&'static str, HighlightConfiguration>> = LazyLo
         match (lang.build)() {
             Ok(mut cfg) => {
                 cfg.configure(&NAMES);
-                // keyed by the canonical (first) tag; aliases go through `canonical`
                 map.insert(lang.tags[0], cfg);
             }
             Err(e) => error!("highlight: failed to build {}: {e}", lang.tags[0]),

@@ -1,13 +1,11 @@
 use std::process::Command;
 
 fn main() {
-    // `embed_migrations!` only reads the folder at compile time, so a new migration has to trigger a rebuild
     println!("cargo:rerun-if-changed=migrations");
     println!("cargo:rerun-if-changed=.git/HEAD");
     println!("cargo:rerun-if-changed=.git/refs");
     println!("cargo:rerun-if-env-changed=GITHUB_SHA");
 
-    // CI containers may not trust the checkout owner, so prefer the sha GitHub hands us
     let hash = std::env::var("GITHUB_SHA")
         .ok()
         .map(|sha| sha.chars().take(7).collect::<String>())

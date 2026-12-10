@@ -219,7 +219,6 @@ pub fn seed(conn: &mut PgConnection, upload_dir: &Path) -> Result<()> {
                  - First point\n- Second point\n\n\
                  ```rust\nfn main() {{ println!(\"hi\"); }}\n```\n{images_md}"
             );
-            // The second post has several pages
             let pages: Vec<(Option<&str>, String)> = if n == 1 {
                 vec![
                     (Some("Overview"), body),

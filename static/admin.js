@@ -110,8 +110,6 @@ document.getElementById("image-search")?.addEventListener("input", (e) => {
   });
 });
 
-// Live preview of whichever markdown field is being typed in. Not an hx-post on the field,
-// because htmx would send the whole form along with it.
 let previewTimer;
 const showPreview = (field) => {
   clearTimeout(previewTimer);
@@ -128,7 +126,6 @@ document.addEventListener("DOMContentLoaded", () => {
   if (first) showPreview(first);
 });
 
-// Page rows in the post editor: move up/down, remove (the last one stays)
 document.addEventListener("click", (e) => {
   const row = e.target.closest(".page-row");
   if (!row) return;

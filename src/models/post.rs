@@ -171,7 +171,6 @@ pub fn render_markdown(post: &str) -> String {
 
     let events = Parser::new_ext(post, OPTIONS).filter_map(|ev| match ev {
         Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
-            // info string may carry extras ("rust,ignore", "py title=x"); the tag is the first word
             let tag = info.split(|c: char| c == ',' || c.is_whitespace()).next().unwrap_or("");
             if canonical(tag).is_some() {
                 lang = Some(tag.to_owned());

@@ -142,7 +142,6 @@ fn to_login() -> Error {
     InternalError::from_response("Unauthorized", redirect("/login")).into()
 }
 
-/// Maps the diesel errors we care about to a proper status code
 pub fn db_err(err: DieselError) -> Error {
     match err {
         DieselError::NotFound => ErrorNotFound("Not found"),
@@ -705,6 +704,7 @@ async fn main() -> Result<()> {
             .service(delete_image)
             .service(admin::admin_page)
             .service(admin::status)
+            .service(admin::status_fragment)
             .service(admin::add_link)
             .service(admin::delete_link)
             .service(admin::upload_cv)
