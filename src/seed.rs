@@ -1,10 +1,3 @@
-//! Dummy data for local development (debug builds only). `cargo run` seeds an empty
-//! database through the runner in scripts/dev-run.sh; `cargo run -- seed` forces it
-//! and is safe to repeat: existing rows are kept, missing ones are added.
-//!
-//! Pictures come from `SEED_IMAGES` (a `:`-separated list of files), which defaults
-//! to the first `MAX_IMAGES` png/jpg files in `~/Pictures`.
-
 use crate::{
     models::{
         COST,
@@ -139,7 +132,6 @@ pub fn seed(conn: &mut PgConnection, upload_dir: &Path) -> Result<()> {
                 .returning(images::id)
                 .get_result(conn)?;
 
-            // Re-seeding replaces the tag links instead of duplicating them
             diesel::delete(image_tag_links::table.filter(image_tag_links::image_id.eq(id)))
                 .execute(conn)?;
             for k in 0..(1 + i % 2) {
@@ -153,7 +145,6 @@ pub fn seed(conn: &mut PgConnection, upload_dir: &Path) -> Result<()> {
             image_ids.push((slug, id));
         }
 
-        // One project grouping the first few posts
         let project_id: i32 = match projects::table
             .filter(projects::slug.eq("dummy-project"))
             .select(projects::id)
@@ -192,7 +183,6 @@ pub fn seed(conn: &mut PgConnection, upload_dir: &Path) -> Result<()> {
             let norwegian = matches!(n, 3 | 4 | 9 | 17);
             let language = if norwegian { Langauge::No } else { Langauge::En };
 
-            // 1-3 images per post, rotating through what's available
             let linked: Vec<&(String, i32)> = (0..(1 + n % 3))
                 .filter_map(|k| {
                     (!image_ids.is_empty()).then(|| &image_ids[(n * 2 + k) % image_ids.len()])
@@ -220,7 +210,6 @@ pub fn seed(conn: &mut PgConnection, upload_dir: &Path) -> Result<()> {
                 .get_result(conn)
                 .optional()?;
 
-            // Existing post: leave it and its links alone
             let Some(post_id) = inserted else { continue };
             created += 1;
 
@@ -251,7 +240,6 @@ pub fn seed(conn: &mut PgConnection, upload_dir: &Path) -> Result<()> {
                     .execute(conn)?;
             }
 
-            // Exactly one seeded post is the about post
             if n == 0 {
                 insert_into(admin_settings::table)
                     .values((admin_settings::id.eq(true), admin_settings::about_post_id.eq(post_id)))

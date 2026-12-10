@@ -95,7 +95,6 @@ async fn collect_status(app: &AppState) -> Status {
     }
 }
 
-/// Machine readable status, for admins only
 #[get("/status")]
 pub async fn status(_auth: ProjectWriter, app: web::Data<AppState>) -> HttpResponse {
     HttpResponse::Ok()

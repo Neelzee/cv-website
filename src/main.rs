@@ -43,9 +43,8 @@ use dotenvy::dotenv;
 use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
-use tree_sitter_highlight::HighlightConfiguration;
 use std::{
-    env, future::{Ready, ready}, path::PathBuf, sync::{OnceLock, RwLock}, time::{Duration, SystemTime, UNIX_EPOCH},
+    env, future::{Ready, ready}, path::PathBuf, sync::RwLock, time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 pub mod admin;
@@ -56,11 +55,9 @@ pub mod schema;
 #[cfg(debug_assertions)]
 pub mod seed;
 pub mod templates;
-pub mod basic2_highlights;
+pub mod highlight;
 
 pub const TOKEN: &'static str = "token";
-
-pub static CFG: OnceLock<HighlightConfiguration> = OnceLock::new();
 
 pub type DbPool = Pool<ConnectionManager<PgConnection>>;
 pub type DbConn = PooledConnection<ConnectionManager<PgConnection>>;
@@ -77,7 +74,6 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// A connection from the pool. Waiting for one is blocking, so it happens off the async threads.
     pub async fn conn(&self) -> Result<DbConn, Error> {
         let pool = self.pool.clone();
 
@@ -169,7 +165,6 @@ pub fn html(body: String) -> HttpResponse {
         .body(body)
 }
 
-/// Empty form fields arrive as "" rather than missing
 pub fn non_empty(s: Option<String>) -> Option<String> {
     s.filter(|s| !s.trim().is_empty())
 }
@@ -210,7 +205,6 @@ impl FromRequest for ProjectWriter {
     }
 }
 
-/// Every uploaded image, newest first
 pub fn all_images(conn: &mut PgConnection) -> QueryResult<Vec<Image>> {
     images::table
         .select(Image::as_select())
@@ -232,8 +226,6 @@ pub fn render_page(status: StatusCode, template: impl Template) -> Result<HttpRe
         .body(body))
 }
 
-/// The address the reverse proxy saw. It has to append to `X-Forwarded-For`, and only the last
-/// entry is trusted, since earlier ones are whatever the client claimed.
 fn client_ip(req: &HttpRequest) -> String {
     req.headers()
         .get("x-forwarded-for")
@@ -401,7 +393,6 @@ async fn sitemap(app: web::Data<AppState>) -> Result<HttpResponse, Error> {
         (posts, projects)
     };
 
-    // Slugs are only alphanumerics and dashes, so nothing here needs XML escaping
     let urls = ["".to_string(), "/posts".to_string(), "/projects".to_string()]
         .into_iter()
         .chain(posts.into_iter().map(|slug| format!("/post/{slug}")))
@@ -425,7 +416,6 @@ pub struct UploadForm {
 
 const IMAGE_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "avif"];
 
-/// htmx: stores the file in the upload dir and returns the new gallery item
 #[post("/images")]
 async fn upload_image(
     _auth: ProjectWriter,
@@ -455,7 +445,6 @@ async fn upload_image(
     }
 
     let new_image = NewImage {
-        // The slug is only alphanumerics and dashes, so this can't escape the upload dir
         img: format!("{slug}.{ext}"),
         slug,
         alt: form.alt.0,
@@ -464,7 +453,6 @@ async fn upload_image(
 
     let mut conn = app.conn().await?;
 
-    // Insert first, so a taken slug can't overwrite an existing file
     let image = insert_into(images::table)
         .values(new_image)
         .returning(Image::as_returning())
@@ -525,13 +513,9 @@ const MIGRATIONS: EmbeddedMigrations = embed_migrations!();
 
 const CSP: &str ="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
-/// For project pages with their own inline script
-/// The editor's preview iframe: like `CSP_INLINE_SCRIPTS`, but framable by our own pages
 pub const CSP_PREVIEW: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
 pub const CSP_INLINE_SCRIPTS: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
-/// Renders the 404 page, also for paths no route matches. htmx requests keep the plain response,
-/// since a whole page would end up inside a row or a form.
 fn not_found<B>(res: ServiceResponse<B>) -> actix_web::Result<ErrorHandlerResponse<B>> {
     let app = res.request().app_data::<web::Data<AppState>>().cloned();
     let htmx = res.request().headers().contains_key("hx-request");
@@ -564,8 +548,6 @@ const DEFAULTS: [(HeaderName, &str); 6] = [
     ),
 ];
 
-/// Security headers on every response (unless the handler already set one), and caching of
-/// static files and images
 async fn harden(
     req: ServiceRequest,
     next: Next<impl MessageBody>,
@@ -574,7 +556,6 @@ async fn harden(
     let mut res = next.call(req).await?;
 
     let cache = if path.starts_with("/static/htmx-") {
-        // The file name has the version in it, so it never changes
         Some("public, max-age=31536000, immutable")
     } else if path.starts_with("/static/") || path.starts_with("/image/") {
         Some("public, max-age=3600")
@@ -645,14 +626,6 @@ fn set_password(db_url: &str, username: &str) -> Result<()> {
     Ok(())
 }
 
-const NAMES: [&str; 19] = [
-  "variable", "variable.parameter", "property", "module",
-  "comment", "string", "number", "number.float", "boolean",
-  "constant", "constant.builtin",
-  "keyword", "operator", "punctuation.bracket", "punctuation.delimiter",
-  "type", "type.builtin", "function", "function.call",
-];
-
 #[actix_web::main]
 async fn main() -> Result<()> {
     dotenv().ok();
@@ -670,16 +643,6 @@ async fn main() -> Result<()> {
         return set_password(&db_url, &username);
     }
 
-    let mut cfg = HighlightConfiguration::new(
-                tree_sitter_basic2::LANGUAGE.into(), "basic2",
-                tree_sitter_basic2::HIGHLIGHTS_QUERY, "", "")?;
-    cfg.configure(&NAMES);
-
-    CFG.set(cfg)
-        .map_err(|_| 0)
-        .expect("Should not be set before this");
-
-    // Debug builds only: `seed` is run by scripts/dev-run.sh (the cargo runner) on `cargo run`
     #[cfg(debug_assertions)]
     if env::args().nth(1).as_deref() == Some("seed") {
         let upload_dir =

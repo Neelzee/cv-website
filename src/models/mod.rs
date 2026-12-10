@@ -62,7 +62,6 @@ pub struct Image {
     pub id: i32,
     pub slug: String,
     pub alt: String,
-    /// File name inside the upload directory
     pub img: String,
 }
 
@@ -90,14 +89,12 @@ pub struct NewSiteLink {
     pub url: String,
 }
 
-/// What every page needs to render the footer, edited on the admin page
 #[derive(Debug, Clone, Default)]
 pub struct Site {
     pub links: Vec<SiteLink>,
     pub has_cv: bool,
 }
 
-/// Single line, at most 160 characters, for `<meta name="description">`
 pub fn meta_description(text: &str) -> String {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
 

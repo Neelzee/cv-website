@@ -1,0 +1,30 @@
+/* Syntax highlighting for fenced code blocks highlighted server-side. Classes come from src/highlight.rs (NAMES).
+   Scoped to code.hl so unhighlighted blocks are untouched. */
+pre:has(> code.hl) {
+  background: #282c34;
+  color: #abb2bf;
+}
+
+code.hl .hl-keyword { color: #c678dd; font-weight: 600; }
+code.hl .hl-string { color: #98c379; }
+code.hl .hl-comment { color: #7f848e; font-style: italic; }
+code.hl .hl-number,
+code.hl .hl-number-float,
+code.hl .hl-boolean,
+code.hl .hl-constant,
+code.hl .hl-constant-builtin { color: #d19a66; }
+code.hl .hl-function,
+code.hl .hl-function-call { color: #61afef; }
+code.hl .hl-type,
+code.hl .hl-type-builtin { color: #e5c07b; }
+code.hl .hl-module { color: #56b6c2; }
+code.hl .hl-operator,
+code.hl .hl-punctuation-bracket,
+code.hl .hl-punctuation-delimiter { color: #abb2bf; }
+code.hl .hl-variable { color: #abb2bf; }
+code.hl .hl-variable-parameter,
+code.hl .hl-property { color: #e06c75; }
+code.hl .hl-string-escape { color: #56b6c2; }
+code.hl .hl-constructor,
+code.hl .hl-attribute { color: #e5c07b; }
+code.hl .hl-function-builtin { color: #61afef; }

@@ -6,7 +6,6 @@ use crate::models::{
 use askama::Template;
 use askama_web::WebTemplate;
 
-/// `/posts` or `/projects` with the tag filter and page number applied
 fn list_url(base: &str, page: i64, active: &[String]) -> String {
     let mut url = format!("{base}?page={page}");
     if !active.is_empty() {
@@ -15,7 +14,6 @@ fn list_url(base: &str, page: i64, active: &[String]) -> String {
     url
 }
 
-/// Link that adds `tag` to the filter, or removes it when already selected
 fn toggle_tag_url(base: &str, active: &[String], tag: &str) -> String {
     let mut next = active.to_vec();
     match next.iter().position(|t| t == tag) {
@@ -47,7 +45,6 @@ impl PostTemplate {
         &self.pages[self.current]
     }
 
-    /// The first page lives at `/post/{slug}`
     pub fn page_url(&self, page: &Page) -> String {
         match (&page.slug, page.position) {
             (Some(slug), p) if p > 0 => format!("/post/{}/{slug}", self.post.slug),
@@ -77,7 +74,6 @@ pub struct PostFormTemplate {
     pub site: Site,
 }
 
-/// One page's inputs in the post editor, returned by "add page"
 #[derive(Template, WebTemplate)]
 #[template(path = "partials/page-row.html")]
 pub struct PageRow {
@@ -189,9 +185,7 @@ pub struct ImageItem {
 pub struct AdminTemplate {
     pub site: Site,
     pub status: crate::admin::Status,
-    /// `(id, title)` of every published post, for the about-post picker
     pub posts: Vec<(i32, String)>,
-    /// 0 when no about post is set
     pub about_id: i32,
 }
 

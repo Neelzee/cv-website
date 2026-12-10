@@ -1,5 +1,3 @@
-//! Posts (with pages), projects and the tag API, public views and admin editors.
-
 use crate::{
     AppState, CSP_INLINE_SCRIPTS, CSP_PREVIEW, ProjectWriter, all_images, db_err, html, non_empty,
     redirect, render_page,
@@ -49,15 +47,9 @@ use std::collections::HashMap;
 pub const TAG_PREFIX: &str = "tag_";
 const PER_PAGE: i64 = 10;
 
-/// Slugs that would shadow a fixed route
 const RESERVED_SLUGS: [&str; 1] = ["new"];
 const RESERVED_PAGE_SLUGS: [&str; 1] = ["edit"];
 
-// ---------------------------------------------------------------------------------------------
-// Form parsing. Forms are read as ordered pairs: the editor repeats `page_title`/`page_body`
-// once per page, and the order of the pairs is the order of the pages.
-
-/// The pairs of a submitted form, in the order they were sent
 pub struct Fields(Vec<(String, String)>);
 
 impl Fields {
@@ -141,7 +133,6 @@ fn parse_post(f: &Fields) -> Result<PostInput, Error> {
     }
 
     if pages.len() == 1 {
-        // A single page has no title of its own, it is the post
         pages[0].title = None;
     } else {
         let mut seen: Vec<String> = Vec::new();
@@ -193,9 +184,6 @@ fn parse_project(f: &Fields) -> Result<(ProjectChanges, Vec<i32>), Error> {
         f.tag_ids()?,
     ))
 }
-
-// ---------------------------------------------------------------------------------------------
-// Queries
 
 fn post_by_slug(conn: &mut PgConnection, slug: &str) -> QueryResult<Post> {
     p_dsl::posts
@@ -254,8 +242,6 @@ fn check_tags_exist(conn: &mut PgConnection, tag_ids: &[i32]) -> Result<(), Erro
     Ok(())
 }
 
-/// For every tag, how many posts and projects use it, not counting the post or project
-/// being edited
 fn tag_usage(
     conn: &mut PgConnection,
     exclude_post: Option<i32>,
@@ -284,7 +270,6 @@ fn tag_usage(
     Ok(usage)
 }
 
-/// Every tag with whether `checked` has it, and how many others use it
 fn tag_choices(
     conn: &mut PgConnection,
     checked: &[Tag],
@@ -333,12 +318,9 @@ fn set_project_tags(conn: &mut PgConnection, project_id: i32, tag_ids: Vec<i32>)
     Ok(())
 }
 
-/// Brings the post's pages in line with `pages`. A page only gets an `edited` time when its
-/// title or body changed.
 fn save_pages(conn: &mut PgConnection, post_id: i32, pages: &[PageInput]) -> QueryResult<()> {
     let existing = pages_of(conn, post_id)?;
 
-    // Slugs are unique per post, so free them first, pages may swap places
     diesel::update(post_pages::table.filter(post_pages::post_id.eq(post_id)))
         .set(post_pages::slug.eq(None::<String>))
         .execute(conn)?;
@@ -413,9 +395,6 @@ fn active_tags(filter: &TagFilter) -> Vec<String> {
         .collect()
 }
 
-// ---------------------------------------------------------------------------------------------
-// Home
-
 #[get("/")]
 async fn index(app: web::Data<AppState>) -> Result<Index, Error> {
     let mut conn = app.conn().await?;
@@ -453,17 +432,12 @@ async fn index(app: web::Data<AppState>) -> Result<Index, Error> {
     })
 }
 
-// ---------------------------------------------------------------------------------------------
-// Posts
-
 #[derive(Debug, Deserialize)]
 pub struct TagFilter {
     tag: Option<String>,
     page: Option<i64>,
 }
 
-/// Drafts only for the admin, and only posts having every one of `tags`. The about post is
-/// shown on `/`, so the public list skips it.
 fn filtered_posts(
     admin: bool,
     tags: Vec<String>,
@@ -492,8 +466,6 @@ fn filtered_posts(
     query
 }
 
-/// Public list of published posts (optionally filtered by `?tag=`), `PER_PAGE` at a time.
-/// Logged in admins also see drafts, and get edit/publish/delete controls.
 #[get("/posts")]
 async fn posts_list(
     auth: Option<ProjectWriter>,
@@ -534,7 +506,6 @@ async fn posts_list(
 
 #[derive(Debug, Deserialize)]
 pub struct NewPostQuery {
-    /// Slug of the project to start the post in, its tags come pre-ticked
     project: Option<String>,
 }
 
@@ -690,7 +661,6 @@ async fn edit_post(
     })
 }
 
-/// htmx: removes the post row (empty response replaces it)
 #[post("/post/{slug}/delete")]
 async fn delete_post(
     _auth: ProjectWriter,
@@ -712,7 +682,6 @@ async fn delete_post(
     Ok(HttpResponse::Ok().finish())
 }
 
-/// htmx: flips `published` and returns the updated row
 #[post("/post/{slug}/toggle-published")]
 async fn toggle_post(
     _auth: ProjectWriter,
@@ -732,7 +701,6 @@ async fn toggle_post(
     Ok(AdminPostRow { post })
 }
 
-/// htmx: a blank page's inputs, appended to the editor
 #[post("/api/page-row")]
 async fn new_page_row(_auth: ProjectWriter) -> PageRow {
     PageRow { page: Page::default() }
@@ -756,7 +724,6 @@ async fn render_post(
     let post = post_by_slug(&mut conn, slug).map_err(db_err)?;
     let is_admin = auth.is_some();
 
-    // Drafts are only visible to the admin
     if !post.published && !is_admin {
         return Err(ErrorNotFound("Not found"));
     }
@@ -800,7 +767,6 @@ async fn render_post(
         },
     )?;
 
-    // The post's own script is inline, so this page has to allow that
     if has_js {
         res.headers_mut().insert(
             CONTENT_SECURITY_POLICY,
@@ -830,10 +796,6 @@ async fn get_post_page(
     render_post(auth, app, &slug, Some(&page)).await
 }
 
-// ---------------------------------------------------------------------------------------------
-// Projects
-
-/// Drafts only for the admin, and only projects having every one of `tags`
 fn filtered_projects(
     admin: bool,
     tags: Vec<String>,
@@ -1002,7 +964,6 @@ async fn edit_project(
     })
 }
 
-/// htmx: removes the project row. Its posts stay, they just lose the project.
 #[post("/project/{slug}/delete")]
 async fn delete_project(
     _auth: ProjectWriter,
@@ -1024,7 +985,6 @@ async fn delete_project(
     Ok(HttpResponse::Ok().finish())
 }
 
-/// htmx: flips `published` and returns the updated row
 #[post("/project/{slug}/toggle-published")]
 async fn toggle_project(
     _auth: ProjectWriter,
@@ -1094,10 +1054,6 @@ async fn get_project(
     Ok(res)
 }
 
-// ---------------------------------------------------------------------------------------------
-// Preview and tags
-
-/// Renders the markdown the editor sent as `preview`
 #[post("/preview")]
 async fn preview(_auth: ProjectWriter, web::Form(form): Form<Vec<(String, String)>>) -> HttpResponse {
     html(render_markdown(Fields(form).get("preview").unwrap_or_default()))
@@ -1152,7 +1108,6 @@ async fn preview_full(
         },
     )?;
 
-    // Only the editor itself may frame this, and the post's own script is inline
     let headers = res.headers_mut();
     headers.insert(X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN"));
     headers.insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP_PREVIEW));
@@ -1165,7 +1120,6 @@ pub struct NewTagForm {
     new_tag: String,
 }
 
-/// htmx: creates a tag (or finds the existing one) and returns its checkbox, checked
 #[post("/api/tags")]
 async fn new_tag(
     _auth: ProjectWriter,
@@ -1203,7 +1157,6 @@ async fn new_tag(
     Ok(TagCheckbox { tag, checked: true, used_by_others: 0 })
 }
 
-/// htmx: deletes the tag, which also unlinks it everywhere (empty response removes it)
 #[post("/api/tags/{id}/delete")]
 async fn delete_tag(
     _auth: ProjectWriter,
@@ -1221,9 +1174,6 @@ async fn delete_tag(
     Ok(HttpResponse::Ok().finish())
 }
 
-// ---------------------------------------------------------------------------------------------
-
-/// Which post is shown on `/`, set from the admin page
 #[derive(Debug, Deserialize)]
 pub struct AboutForm {
     post_id: String,
@@ -1255,8 +1205,6 @@ async fn set_about(
     Ok(redirect("/admin"))
 }
 
-/// Everything this module serves, in the order actix has to see it: fixed paths before
-/// `{slug}` ones
 pub fn routes(cfg: &mut web::ServiceConfig) {
     cfg.service(index)
         .service(posts_list)

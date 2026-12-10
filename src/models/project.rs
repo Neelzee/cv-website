@@ -2,7 +2,6 @@ use diesel::{AsChangeset, Selectable, deserialize::Queryable, prelude::Insertabl
 
 use super::post::render_markdown;
 
-/// A group of posts with its own description and tags
 #[derive(Debug, Queryable, Selectable, Default)]
 #[diesel(table_name = crate::schema::projects)]
 #[diesel(check_for_backend(diesel::pg::Pg))]

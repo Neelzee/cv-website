@@ -3,7 +3,6 @@ use askama_web::WebTemplate;
 
 use crate::models::{Site, post::Post};
 
-/// Page 1 of the about post, already rendered
 pub struct About {
     pub slug: String,
     pub html: String,

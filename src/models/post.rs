@@ -10,7 +10,7 @@ use diesel::{
 };
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd, html::push_html};
 use serde::{Deserialize, Serialize};
-use crate::basic2_highlights::highlight_b2;
+use crate::highlight::{canonical, highlight};
 use crate::schema::sql_types::Lang;
 
 #[derive(Debug, Queryable, Selectable, Default)]
@@ -40,7 +40,6 @@ impl Post {
     }
 }
 
-/// One page of a post. A single-page post has one page without title or slug.
 #[derive(Debug, Queryable, Selectable, Default)]
 #[diesel(table_name = crate::schema::post_pages)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
@@ -151,7 +150,6 @@ pub struct InsertPost {
     pub project_id: Option<i32>,
 }
 
-/// `treat_none_as_null` so that clearing css/js/project in the edit form actually clears them.
 #[derive(AsChangeset)]
 #[diesel(table_name = crate::schema::posts, treat_none_as_null = true)]
 pub struct PostChanges {
@@ -168,23 +166,28 @@ pub struct PostChanges {
 pub const OPTIONS: Options = Options::all();
 
 pub fn render_markdown(post: &str) -> String {
-    let mut in_b2 = false;
+    let mut lang: Option<String> = None;
     let mut code = String::new();
 
-    // `basic2` fences are buffered and replaced by one pre-highlighted Html event
     let events = Parser::new_ext(post, OPTIONS).filter_map(|ev| match ev {
-        Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))) if &*lang == "basic2" => {
-            in_b2 = true;
-            code.clear();
-            None
+        Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
+            // info string may carry extras ("rust,ignore", "py title=x"); the tag is the first word
+            let tag = info.split(|c: char| c == ',' || c.is_whitespace()).next().unwrap_or("");
+            if canonical(tag).is_some() {
+                lang = Some(tag.to_owned());
+                code.clear();
+                None
+            } else {
+                Some(Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))))
+            }
         }
-        Event::Text(t) if in_b2 => {
+        Event::Text(t) if lang.is_some() => {
             code.push_str(&t);
             None
         }
-        Event::End(TagEnd::CodeBlock) if in_b2 => {
-            in_b2 = false;
-            Some(Event::Html(highlight_b2(&code).into()))
+        Event::End(TagEnd::CodeBlock) if lang.is_some() => {
+            let tag = lang.take().unwrap();
+            highlight(&tag, &code).map(|h| Event::Html(h.into()))
         }
         other => Some(other),
     });
@@ -194,7 +197,6 @@ pub fn render_markdown(post: &str) -> String {
     buf
 }
 
-/// Lowercase, alphanumerics kept, everything else collapsed into single dashes.
 pub fn slugify(title: &str) -> String {
     title
         .to_lowercase()
