@@ -46,6 +46,28 @@
 </fieldset>
 
 <fieldset>
+  <legend>Filer</legend>
+  <ul class="space-y-2">
+    {% for file in files %}
+      <li class="flex items-center gap-4">
+        <a class="mr-auto" href="/files/{{ file }}">/files/{{ file }}</a>
+        <form method="post" action="/admin/files/delete">
+          <input type="hidden" name="name" value="{{ file }}">
+          <button type="submit">Slett</button>
+        </form>
+      </li>
+    {% else %}
+      <li class="text-slate-500">Ingen filer lasta opp enno.</li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/admin/files" enctype="multipart/form-data">
+    <label>Namn (valfritt): <input type="text" name="name"></label>
+    <label>Vel fil: <input type="file" name="file" required></label>
+    <button type="submit">Last opp</button>
+  </form>
+</fieldset>
+
+<fieldset>
   <legend>Lenker i botnen</legend>
   <ul class="space-y-2">
     {% for link in site.links %}

@@ -21,6 +21,11 @@ use serde::{Deserialize, Serialize};
 use std::io::Read;
 
 const MAX_CV_BYTES: usize = 10 * 1024 * 1024;
+const MAX_FILE_BYTES: usize = 50 * 1024 * 1024;
+const FILE_EXTENSIONS: [&str; 16] = [
+    "pdf", "txt", "zip", "json", "csv", "png", "jpg", "jpeg", "gif", "webp", "avif", "mp4",
+    "webm", "mp3", "wasm", "js",
+];
 const URL_SCHEMES: [&str; 3] = ["https://", "http://", "mailto:"];
 
 pub fn load_links(conn: &mut diesel::PgConnection) -> diesel::QueryResult<Vec<SiteLink>> {
@@ -130,8 +135,11 @@ pub async fn admin_page(
         .unwrap_or(0);
     drop(conn);
 
+    let files = list_files(&app.files_dir()).await;
+
     Ok(AdminTemplate {
         site: app.site(),
+        files,
         status: collect_status(&app).await,
         posts,
         about_id,
@@ -280,4 +288,116 @@ pub async fn get_cv(app: web::Data<AppState>) -> Result<NamedFile, Error> {
             )],
         }),
     )
+}
+
+async fn list_files(dir: &std::path::Path) -> Vec<String> {
+    let mut names = Vec::new();
+    if let Ok(mut entries) = tokio::fs::read_dir(dir).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let is_file = entry.file_type().await.map(|t| t.is_file()).unwrap_or(false);
+            if let (true, Some(name)) = (is_file, entry.file_name().to_str()) {
+                if !name.ends_with(".tmp") {
+                    names.push(name.to_string());
+                }
+            }
+        }
+    }
+    names.sort();
+    names
+}
+
+#[derive(MultipartForm)]
+pub struct FileForm {
+    name: Option<actix_multipart::form::text::Text<String>>,
+    file: TempFile,
+}
+
+#[post("/admin/files")]
+pub async fn upload_file(
+    _auth: ProjectWriter,
+    app: web::Data<AppState>,
+    MultipartForm(form): MultipartForm<FileForm>,
+) -> Result<HttpResponse, Error> {
+    if form.file.size == 0 || form.file.size > MAX_FILE_BYTES {
+        return Err(ErrorBadRequest(
+            "The file has to be between 1 byte and 50 MiB",
+        ));
+    }
+
+    let original = form.file.file_name.clone().unwrap_or_default();
+    let (stem, ext) = original
+        .rsplit_once('.')
+        .map(|(stem, ext)| (stem.to_string(), ext.to_lowercase()))
+        .ok_or_else(|| ErrorBadRequest("File needs an extension"))?;
+
+    if !FILE_EXTENSIONS.contains(&ext.as_str()) {
+        return Err(ErrorBadRequest(format!(
+            "Unsupported file type, expected one of {FILE_EXTENSIONS:?}"
+        )));
+    }
+
+    // Slugify strips `/`, `.` and everything else that could escape the directory
+    let slug = crate::models::post::slugify(
+        crate::non_empty(form.name.map(|n| n.0))
+            .as_deref()
+            .unwrap_or(&stem),
+    );
+
+    if slug.is_empty() {
+        return Err(ErrorBadRequest("Name can't be empty"));
+    }
+
+    let dir = app.files_dir();
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(ErrorInternalServerError)?;
+
+    let path = dir.join(format!("{slug}.{ext}"));
+    let tmp = dir.join(format!("{slug}.{ext}.tmp"));
+
+    let stored = tokio::fs::copy(form.file.file.path(), &tmp).await;
+    let stored = match stored {
+        Ok(_) => tokio::fs::rename(&tmp, &path).await,
+        Err(err) => Err(err),
+    };
+
+    if let Err(err) = stored {
+        error!("Failed to store file at {path:?}: {err}");
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(ErrorInternalServerError(err));
+    }
+
+    info!("Uploaded file {path:?} ({} bytes)", form.file.size);
+
+    Ok(redirect("/admin"))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DeleteFileForm {
+    name: String,
+}
+
+#[post("/admin/files/delete")]
+pub async fn delete_file(
+    _auth: ProjectWriter,
+    app: web::Data<AppState>,
+    web::Form(form): Form<DeleteFileForm>,
+) -> Result<HttpResponse, Error> {
+    // Only a bare file name is accepted, never a path
+    let name = std::path::Path::new(&form.name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| *n == form.name && !n.starts_with('.'))
+        .ok_or_else(|| ErrorBadRequest("Invalid file name"))?;
+
+    match tokio::fs::remove_file(app.files_dir().join(name)).await {
+        Ok(()) => info!("Deleted file {name}"),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => {
+            error!("Failed to remove file {name}: {err}");
+            return Err(ErrorInternalServerError(err));
+        }
+    }
+
+    Ok(redirect("/admin"))
 }

@@ -14,7 +14,7 @@
 <style>{{ css|safe }}</style>
 {% endif %}
 {% if let Some(js) = project.js %}
-<script defer>{{ js|safe }}</script>
+<script type="module">{{ js|safe }}</script>
 {% endif %}
 {% endblock %}
 

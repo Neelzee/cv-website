@@ -90,6 +90,10 @@ impl AppState {
         self.upload_dir.join("cv.pdf")
     }
 
+    pub fn files_dir(&self) -> PathBuf {
+        self.upload_dir.join("files")
+    }
+
     pub fn site(&self) -> Site {
         self.site.read().unwrap().clone()
     }
@@ -556,7 +560,9 @@ async fn harden(
 
     let cache = if path.starts_with("/static/htmx-") {
         Some("public, max-age=31536000, immutable")
-    } else if path.starts_with("/static/") || path.starts_with("/image/") {
+    } else if path.starts_with("/static/")
+        || path.starts_with("/image/")
+        || path.starts_with("/files/") {
         Some("public, max-age=3600")
     } else {
         None
@@ -570,6 +576,15 @@ async fn harden(
         if !headers.contains_key(CACHE_CONTROL) {
             headers.insert(CACHE_CONTROL, HeaderValue::from_static(cache));
         }
+    }
+
+    // Uploaded files are public. The editor preview runs in an opaque-origin sandbox, where
+    // fetching /files/*.wasm or importing /files/*.js needs CORS
+    if path.starts_with("/files/") && is_success {
+        headers.insert(
+            HeaderName::from_static("access-control-allow-origin"),
+            HeaderValue::from_static("*"),
+        );
     }
 
     for (name, value) in DEFAULTS {
@@ -666,6 +681,8 @@ async fn main() -> Result<()> {
     let upload_dir =
         PathBuf::from(env::var("UPLOAD_DIR").unwrap_or_else(|_| "uploads".to_string()));
     std::fs::create_dir_all(&upload_dir)?;
+    let files_dir = upload_dir.join("files");
+    std::fs::create_dir_all(&files_dir)?;
     info!("Storing uploads in {upload_dir:?}");
 
     let pool = Pool::builder()
@@ -710,6 +727,9 @@ async fn main() -> Result<()> {
             .service(admin::upload_cv)
             .service(admin::delete_cv)
             .service(admin::get_cv)
+            .service(admin::upload_file)
+            .service(admin::delete_file)
+            .service(actix_files::Files::new("/files", files_dir.clone()))
             .service(robots)
             .service(sitemap)
             .service(actix_files::Files::new("/static", "static"))

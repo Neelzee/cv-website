@@ -187,6 +187,7 @@ pub struct AdminTemplate {
     pub status: crate::admin::Status,
     pub posts: Vec<(i32, String)>,
     pub about_id: i32,
+    pub files: Vec<String>,
 }
 
 #[derive(Template, WebTemplate)]
