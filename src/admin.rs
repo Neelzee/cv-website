@@ -306,6 +306,14 @@ async fn list_files(dir: &std::path::Path) -> Vec<String> {
     names
 }
 
+fn file_slug(name: &str) -> String {
+    name.to_lowercase()
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
 #[derive(MultipartForm)]
 pub struct FileForm {
     name: Option<actix_multipart::form::text::Text<String>>,
@@ -336,8 +344,7 @@ pub async fn upload_file(
         )));
     }
 
-    // Slugify strips `/`, `.` and everything else that could escape the directory
-    let slug = crate::models::post::slugify(
+    let slug = file_slug(
         crate::non_empty(form.name.map(|n| n.0))
             .as_deref()
             .unwrap_or(&stem),
