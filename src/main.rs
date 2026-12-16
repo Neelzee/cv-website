@@ -516,8 +516,8 @@ const MIGRATIONS: EmbeddedMigrations = embed_migrations!();
 
 const CSP: &str ="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
-pub const CSP_PREVIEW: &str = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
-pub const CSP_INLINE_SCRIPTS: &str = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+pub const CSP_PREVIEW: &str = "default-src 'self'; script-src 'self' https://neelzee.github.io 'unsafe-inline' 'wasm-unsafe-eval'; connect-src 'self' https://neelzee.github.io; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+pub const CSP_INLINE_SCRIPTS: &str = "default-src 'self'; script-src 'self' https://neelzee.github.io 'unsafe-inline' 'wasm-unsafe-eval'; connect-src 'self' https://neelzee.github.io; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 fn not_found<B>(res: ServiceResponse<B>) -> actix_web::Result<ErrorHandlerResponse<B>> {
     let app = res.request().app_data::<web::Data<AppState>>().cloned();
