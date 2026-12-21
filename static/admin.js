@@ -139,3 +139,21 @@ document.addEventListener("click", (e) => {
     if (document.querySelectorAll(".page-row").length > 1) row.remove();
   }
 });
+
+const deployed = sessionStorage.getItem("deployed");
+if (deployed) {
+  sessionStorage.removeItem("deployed");
+  alert("Det er en ny deployment (" + deployed + ")");
+}
+
+let commit;
+setInterval(async () => {
+  try {
+    const next = (await (await fetch("/status", { cache: "no-store" })).json()).commit;
+    if (commit && next !== commit) {
+      sessionStorage.setItem("deployed", next);
+      location.reload();
+    }
+    commit = next;
+  } catch {}
+}, 30000);
