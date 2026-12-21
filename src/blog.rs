@@ -30,8 +30,8 @@ use actix_web::{
         StatusCode,
         header::{CONTENT_SECURITY_POLICY, HeaderValue, X_FRAME_OPTIONS},
     },
-    post,
-    web::{self, Form},
+    post, put,
+    web::{self, Form, Json},
 };
 use chrono::Utc;
 use diesel::{
@@ -1205,8 +1205,104 @@ async fn set_about(
     Ok(redirect("/admin"))
 }
 
+#[derive(Deserialize)]
+struct ApiPost {
+    title: Option<String>,
+    short_description: Option<String>,
+    body: Option<String>,
+    js: Option<String>,
+    css: Option<String>,
+    language: Option<String>,
+    published: Option<bool>,
+}
+
+#[put("/api/posts/{slug}")]
+async fn api_put_post(
+    auth: ProjectWriter,
+    app: web::Data<AppState>,
+    slug: web::Path<String>,
+    Json(input): Json<ApiPost>,
+) -> Result<HttpResponse, Error> {
+    let slug = slug.into_inner();
+    if slug.is_empty() || slug != slugify(&slug) || RESERVED_SLUGS.contains(&slug.as_str()) {
+        return Err(ErrorBadRequest("Slug has to be lowercase-with-dashes and not reserved"));
+    }
+    let language = input
+        .language
+        .as_deref()
+        .map(|l| Langauge::parse(l).ok_or_else(|| ErrorBadRequest("Unknown language")))
+        .transpose()?;
+
+    let mut conn = app.conn().await?;
+    let existing = post_by_slug(&mut conn, &slug).optional().map_err(db_err)?;
+
+    let (post, created) = conn
+        .transaction(|conn| {
+            let Some(old) = existing else {
+                let title = input.title.clone().ok_or(DieselError::RollbackTransaction)?;
+                let admin_id = a_dsl::admins
+                    .filter(a_dsl::username.eq(&auth.0.sub))
+                    .select(a_dsl::id)
+                    .first::<i32>(conn)?;
+                let post = insert_into(posts::table)
+                    .values(InsertPost {
+                        slug: slug.clone(),
+                        title,
+                        short_description: input.short_description.clone().unwrap_or_default(),
+                        language: language.unwrap_or_default(),
+                        published: input.published.unwrap_or(false),
+                        css: non_empty(input.css.clone()),
+                        js: non_empty(input.js.clone()),
+                        admin_id,
+                        project_id: None,
+                    })
+                    .returning(Post::as_returning())
+                    .get_result(conn)?;
+                let body = input.body.clone().unwrap_or_default();
+                save_pages(conn, post.id, &[PageInput { title: None, slug: None, body }])?;
+                return Ok((post, true));
+            };
+
+            let post = diesel::update(p_dsl::posts.find(old.id))
+                .set(PostChanges {
+                    slug: old.slug,
+                    title: input.title.clone().unwrap_or(old.title),
+                    short_description: input.short_description.clone().unwrap_or(old.short_description),
+                    language: language.unwrap_or(old.language),
+                    published: input.published.unwrap_or(old.published),
+                    css: input.css.clone().map(|c| non_empty(Some(c))).unwrap_or(old.css),
+                    js: input.js.clone().map(|j| non_empty(Some(j))).unwrap_or(old.js),
+                    project_id: old.project_id,
+                })
+                .returning(Post::as_returning())
+                .get_result(conn)?;
+
+            if let Some(body) = input.body.clone() {
+                let pages = pages_of(conn, post.id)?;
+                if pages.len() > 1 {
+                    return Err(DieselError::RollbackTransaction);
+                }
+                save_pages(conn, post.id, &[PageInput { title: None, slug: None, body }])?;
+            }
+
+            Ok((post, false))
+        })
+        .map_err(|err| match err {
+            DieselError::RollbackTransaction => ErrorBadRequest(
+                "A new post needs a title, and multi-page posts can't be edited through the API",
+            ),
+            err => db_err(err),
+        })?;
+
+    info!("API {} post '{}'", if created { "created" } else { "updated" }, post.slug);
+
+    Ok(if created { HttpResponse::Created() } else { HttpResponse::Ok() }
+        .json(serde_json::json!({ "slug": post.slug, "published": post.published })))
+}
+
 pub fn routes(cfg: &mut web::ServiceConfig) {
-    cfg.service(index)
+    cfg.service(api_put_post)
+        .service(index)
         .service(posts_list)
         .service(new_post_page)
         .service(new_post)
