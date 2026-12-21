@@ -1,8 +1,8 @@
 use crate::{
-    AppState, ProjectWriter, db_err,
+    AppState, CookieAdmin, ProjectWriter, db_err, hash_key,
     models::{NewSiteLink, SiteLink},
     redirect,
-    schema::{images, posts, site_links},
+    schema::{api_keys, images, posts, site_links},
     templates::views::{AdminStatusTemplate, AdminTemplate},
 };
 use actix_files::NamedFile;
@@ -133,6 +133,11 @@ pub async fn admin_page(
     let about_id = crate::blog::about_post_id(&mut conn)
         .map_err(db_err)?
         .unwrap_or(0);
+    let api_keys = api_keys::table
+        .order(api_keys::id)
+        .select((api_keys::id, api_keys::name, api_keys::created))
+        .load::<(i32, String, chrono::DateTime<chrono::Utc>)>(&mut *conn)
+        .map_err(db_err)?;
     drop(conn);
 
     let files = list_files(&app.files_dir()).await;
@@ -143,6 +148,7 @@ pub async fn admin_page(
         status: collect_status(&app).await,
         posts,
         about_id,
+        api_keys,
     })
 }
 
@@ -405,6 +411,64 @@ pub async fn delete_file(
             return Err(ErrorInternalServerError(err));
         }
     }
+
+    Ok(redirect("/admin"))
+}
+
+#[derive(Deserialize)]
+pub struct KeyForm {
+    name: String,
+}
+
+#[post("/admin/api-keys")]
+pub async fn create_key(
+    _auth: CookieAdmin,
+    app: web::Data<AppState>,
+    web::Form(form): Form<KeyForm>,
+) -> Result<HttpResponse, Error> {
+    let name = form.name.trim().to_string();
+    if name.is_empty() {
+        return Err(ErrorBadRequest("Name can't be empty"));
+    }
+
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(ErrorInternalServerError)?;
+    let key = format!(
+        "cvk_{}",
+        bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    );
+
+    let mut conn = app.conn().await?;
+    insert_into(api_keys::table)
+        .values((api_keys::name.eq(&name), api_keys::hash.eq(hash_key(&key))))
+        .execute(&mut *conn)
+        .map_err(db_err)?;
+
+    info!("Created API key '{name}'");
+
+    Ok(HttpResponse::Ok()
+        .insert_header(("Cache-Control", "no-store"))
+        .content_type("text/html; charset=utf-8")
+        .body(format!(
+            "<!doctype html><meta charset=utf-8><title>API-nøkkel</title>\
+             <p>Kopier nøkkelen no, han blir ikkje vist att:</p>\
+             <pre>{key}</pre><p><a href=\"/admin\">Tilbake</a></p>"
+        )))
+}
+
+#[post("/admin/api-keys/{id}/delete")]
+pub async fn delete_key(
+    _auth: CookieAdmin,
+    app: web::Data<AppState>,
+    id: web::Path<i32>,
+) -> Result<HttpResponse, Error> {
+    let mut conn = app.conn().await?;
+
+    diesel::delete(api_keys::table.find(*id))
+        .execute(&mut *conn)
+        .map_err(db_err)?;
+
+    info!("Revoked API key {}", *id);
 
     Ok(redirect("/admin"))
 }

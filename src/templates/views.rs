@@ -188,6 +188,7 @@ pub struct AdminTemplate {
     pub posts: Vec<(i32, String)>,
     pub about_id: i32,
     pub files: Vec<String>,
+    pub api_keys: Vec<(i32, String, chrono::DateTime<chrono::Utc>)>,
 }
 
 #[derive(Template, WebTemplate)]

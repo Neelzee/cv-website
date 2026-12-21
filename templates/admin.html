@@ -86,4 +86,25 @@
     <button type="submit">Legg til</button>
   </form>
 </fieldset>
+
+<fieldset>
+  <legend>API-nøklar</legend>
+  <ul class="space-y-2">
+    {% for key in api_keys %}
+      <li class="flex items-center gap-4">
+        <span class="font-medium">{{ key.1 }}</span>
+        <span class="mr-auto text-slate-500">{{ key.2.format("%Y-%m-%d") }}</span>
+        <form method="post" action="/admin/api-keys/{{ key.0 }}/delete">
+          <button type="submit">Trekk attende</button>
+        </form>
+      </li>
+    {% else %}
+      <li class="text-slate-500">Ingen nøklar enno.</li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/admin/api-keys">
+    <label>Namn: <input type="text" name="name" required maxlength="60"></label>
+    <button type="submit">Lag ny nøkkel</button>
+  </form>
+</fieldset>
 {% endblock %}

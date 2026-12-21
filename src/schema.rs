@@ -22,6 +22,15 @@ diesel::table! {
 }
 
 diesel::table! {
+    api_keys (id) {
+        id -> Int4,
+        name -> Text,
+        hash -> Text,
+        created -> Timestamptz,
+    }
+}
+
+diesel::table! {
     image_links (id) {
         id -> Int4,
         image_id -> Int4,
@@ -145,6 +154,7 @@ diesel::joinable!(project_tag_links -> tags (tag_id));
 diesel::allow_tables_to_appear_in_same_query!(
     admin_settings,
     admins,
+    api_keys,
     image_links,
     image_tag_links,
     image_tags,

@@ -3,6 +3,7 @@ use crate::{
     rate_limit::{LoginLimiter, MAX_PER_IP, MAX_PER_USER},
     schema::{
         admins::{self, dsl as a_dsl},
+        api_keys,
         images,
         posts::dsl as p_dsl,
         projects::dsl as pr_dsl,
@@ -18,13 +19,13 @@ use actix_web::{
     dev::{ServiceRequest, ServiceResponse},
     error::{
         ErrorBadRequest, ErrorConflict, ErrorInternalServerError, ErrorNotFound,
-        ErrorServiceUnavailable, InternalError,
+        ErrorServiceUnavailable, ErrorUnauthorized, InternalError,
     },
     get,
     http::{
         StatusCode,
         header::{
-            CACHE_CONTROL, CONTENT_SECURITY_POLICY, ContentType, HeaderName, HeaderValue, LOCATION,
+            AUTHORIZATION, CACHE_CONTROL, CONTENT_SECURITY_POLICY, ContentType, HeaderName, HeaderValue, LOCATION,
             REFERRER_POLICY, RETRY_AFTER, STRICT_TRANSPORT_SECURITY, X_CONTENT_TYPE_OPTIONS,
             X_FRAME_OPTIONS,
         },
@@ -40,6 +41,8 @@ use diesel::{
 };
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use dotenvy::dotenv;
+use futures_util::future::LocalBoxFuture;
+use sha2::{Digest, Sha256};
 use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
@@ -173,38 +176,88 @@ pub fn non_empty(s: Option<String>) -> Option<String> {
 }
 
 pub struct ProjectWriter(pub Claims);
+pub struct CookieAdmin(pub Claims);
 
-impl FromRequest for ProjectWriter {
-    type Error = actix_web::error::Error;
+fn cookie_claims(req: &HttpRequest) -> Option<Claims> {
+    let secret = req.app_data::<web::Data<AppState>>()?.secret.as_bytes();
+    let token = req.cookie(TOKEN)?;
+    let data = decode::<Claims>(
+        token.value(),
+        &DecodingKey::from_secret(secret),
+        &Validation::default(),
+    )
+    .ok()?;
+
+    data.claims
+        .scope
+        .split(" ")
+        .any(|s| s == SCOPE)
+        .then_some(data.claims)
+}
+
+pub fn hash_key(key: &str) -> String {
+    Sha256::digest(key.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+impl FromRequest for CookieAdmin {
+    type Error = Error;
 
     type Future = Ready<std::result::Result<Self, Self::Error>>;
 
-    fn from_request(req: &actix_web::HttpRequest, _: &mut actix_web::dev::Payload) -> Self::Future {
-        let secret = req
-            .app_data::<web::Data<AppState>>()
-            .expect("State is missing")
-            .secret
-            .as_bytes();
-        let token = req.cookie(TOKEN).map(|c| c.value().to_string());
+    fn from_request(req: &HttpRequest, _: &mut actix_web::dev::Payload) -> Self::Future {
+        ready(cookie_claims(req).map(CookieAdmin).ok_or_else(to_login))
+    }
+}
 
-        let Some(token) = token else {
-            return ready(Err(to_login()));
-        };
+impl FromRequest for ProjectWriter {
+    type Error = Error;
 
-        let data = match decode::<Claims>(
-            token,
-            &DecodingKey::from_secret(secret),
-            &Validation::default(),
-        ) {
-            Ok(d) => d,
-            Err(_) => return ready(Err(to_login())),
-        };
+    type Future = LocalBoxFuture<'static, std::result::Result<Self, Self::Error>>;
 
-        if !data.claims.scope.split(" ").any(|s| s == SCOPE) {
-            return ready(Err(to_login()));
+    fn from_request(req: &HttpRequest, _: &mut actix_web::dev::Payload) -> Self::Future {
+        if let Some(claims) = cookie_claims(req) {
+            return Box::pin(ready(Ok(ProjectWriter(claims))));
         }
 
-        ready(Ok(ProjectWriter(data.claims)))
+        let key = req
+            .headers()
+            .get(AUTHORIZATION)
+            .and_then(|h| h.to_str().ok())
+            .and_then(|h| h.strip_prefix("Bearer "))
+            .map(hash_key);
+        let app = req.app_data::<web::Data<AppState>>().cloned();
+
+        Box::pin(async move {
+            let (Some(hash), Some(app)) = (key, app) else {
+                return Err(to_login());
+            };
+            let mut conn = app.conn().await?;
+
+            let found = api_keys::table
+                .filter(api_keys::hash.eq(hash))
+                .select(api_keys::id)
+                .first::<i32>(&mut *conn)
+                .optional()
+                .map_err(db_err)?;
+            if found.is_none() {
+                return Err(ErrorUnauthorized("Invalid API key"));
+            }
+
+            let sub = a_dsl::admins
+                .order(a_dsl::id)
+                .select(a_dsl::username)
+                .first::<String>(&mut *conn)
+                .map_err(db_err)?;
+
+            Ok(ProjectWriter(Claims {
+                sub,
+                exp: 0,
+                scope: SCOPE.to_string(),
+            }))
+        })
     }
 }
 
@@ -729,6 +782,8 @@ async fn main() -> Result<()> {
             .service(admin::get_cv)
             .service(admin::upload_file)
             .service(admin::delete_file)
+            .service(admin::create_key)
+            .service(admin::delete_key)
             .service(actix_files::Files::new("/files", files_dir.clone()))
             .service(robots)
             .service(sitemap)
