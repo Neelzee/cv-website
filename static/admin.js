@@ -143,7 +143,7 @@ document.addEventListener("click", (e) => {
 const deployed = sessionStorage.getItem("deployed");
 if (deployed) {
   sessionStorage.removeItem("deployed");
-  alert("Det er en ny deployment (" + deployed + ")");
+  dialog("Det er en ny deployment (" + deployed + ")");
 }
 
 let commit;
